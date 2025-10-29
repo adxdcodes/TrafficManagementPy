@@ -1,0 +1,658 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Upload video</title>
+  </head>
+  <body>
+    <h1>Traffic Manager — 4 streams</h1>
+    <div id="global-info" style="margin-bottom:12px">
+      <button id="requestPermissionBtn">Request Camera Permission (global)</button>
+      <span id="globalMsg" style="margin-left:8px;color:#444"></span>
+    </div>
+    <div id="panels" style="display:grid;grid-template-columns:repeat(2,1fr);gap:20px">
+      <!-- Four panels -->
+      <div class="panel" data-idx="1">
+        <h3>Stream 1</h3>
+        <label>Camera: <select class="cameraSelect"><option>Loading...</option></select></label>
+        <button class="useCameraBtn">Use Camera</button>
+  <button class="useLocalCameraBtn">Use Browser Camera</button>
+  <button class="drawMaskBtn">Draw Mask</button>
+  <button class="finishMaskBtn" style="display:none">Finish Mask</button>
+  <button class="clearMaskBtn">Clear Mask</button>
+        <div class="fileControls" style="margin-top:8px">
+          <input type="file" class="fileInput" />
+          <button class="uploadBtn">Upload File</button>
+          <button class="streamBtn">Send as Stream</button>
+        </div>
+        <div class="localPreviewWrap" style="margin-top:8px"></div>
+        <div class="status"></div>
+        <video class="resultVideo" controls style="max-width:100%"></video>
+        <pre class="resultJson"></pre>
+      </div>
+
+      <div class="panel" data-idx="2">
+        <h3>Stream 2</h3>
+        <label>Camera: <select class="cameraSelect"><option>Loading...</option></select></label>
+        <button class="useCameraBtn">Use Camera</button>
+        <button class="useLocalCameraBtn">Use Browser Camera</button>
+        <button class="drawMaskBtn">Draw Mask</button>
+        <button class="finishMaskBtn" style="display:none">Finish Mask</button>
+        <button class="clearMaskBtn">Clear Mask</button>
+        <div class="fileControls" style="margin-top:8px">
+          <input type="file" class="fileInput" />
+          <button class="uploadBtn">Upload File</button>
+          <button class="streamBtn">Send as Stream</button>
+        </div>
+        <div class="localPreviewWrap" style="margin-top:8px"></div>
+        <div class="status"></div>
+        <video class="resultVideo" controls style="max-width:100%"></video>
+        <pre class="resultJson"></pre>
+      </div>
+
+      <div class="panel" data-idx="3">
+        <h3>Stream 3</h3>
+        <label>Camera: <select class="cameraSelect"><option>Loading...</option></select></label>
+        <button class="useCameraBtn">Use Camera</button>
+        <button class="useLocalCameraBtn">Use Browser Camera</button>
+        <button class="drawMaskBtn">Draw Mask</button>
+        <button class="finishMaskBtn" style="display:none">Finish Mask</button>
+        <button class="clearMaskBtn">Clear Mask</button>
+        <div class="fileControls" style="margin-top:8px">
+          <input type="file" class="fileInput" />
+          <button class="uploadBtn">Upload File</button>
+          <button class="streamBtn">Send as Stream</button>
+        </div>
+        <div class="localPreviewWrap" style="margin-top:8px"></div>
+        <div class="status"></div>
+        <video class="resultVideo" controls style="max-width:100%"></video>
+        <pre class="resultJson"></pre>
+      </div>
+
+      <div class="panel" data-idx="4">
+        <h3>Stream 4</h3>
+        <label>Camera: <select class="cameraSelect"><option>Loading...</option></select></label>
+        <button class="useCameraBtn">Use Camera</button>
+        <button class="useLocalCameraBtn">Use Browser Camera</button>
+        <button class="drawMaskBtn">Draw Mask</button>
+        <button class="finishMaskBtn" style="display:none">Finish Mask</button>
+        <button class="clearMaskBtn">Clear Mask</button>
+        <div class="fileControls" style="margin-top:8px">
+          <input type="file" class="fileInput" />
+          <button class="uploadBtn">Upload File</button>
+          <button class="streamBtn">Send as Stream</button>
+        </div>
+        <div class="localPreviewWrap" style="margin-top:8px"></div>
+        <div class="status"></div>
+        <video class="resultVideo" controls style="max-width:100%"></video>
+        <pre class="resultJson"></pre>
+      </div>
+    </div>
+
+    <script>
+      // helper to open a job subscription websocket and update DOM
+      function subscribeToJob(jobId, panel){
+        const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + `/ws/jobs/${jobId}/`);
+        const status = panel.querySelector('.status');
+        const resultJson = panel.querySelector('.resultJson');
+        const resultVideo = panel.querySelector('.resultVideo');
+
+        ws.onopen = () => {
+          status.textContent = `subscribed to job ${jobId}`;
+        };
+
+        ws.onmessage = (ev) => {
+          try{
+            const data = JSON.parse(ev.data);
+            if(data.event === 'progress'){
+              status.textContent = `progress: ${data.progress}%`;
+            } else if(data.event === 'estimate'){
+              status.textContent = `estimate: ${JSON.stringify(data.estimate)}`;
+            } else if(data.event === 'finished'){
+              status.textContent = 'finished';
+              resultJson.textContent = JSON.stringify(data.result, null, 2);
+              if(data.result.result_file_url){
+                // set video src
+                resultVideo.src = data.result.result_file_url;
+              }
+            } else if(data.event === 'started'){
+              status.textContent = 'started';
+            } else {
+              status.textContent = JSON.stringify(data);
+            }
+          } catch(err){
+            status.textContent = ev.data;
+          }
+        };
+
+        ws.onclose = () => { status.textContent += ' (socket closed)'; };
+      }
+
+      async function postFile(file, wants_gpu=false, mask=null){
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('wants_gpu', wants_gpu ? 'true' : 'false');
+        if(mask){ fd.append('mask', JSON.stringify(mask)); }
+        const res = await fetch('/api/videos/', { method: 'POST', body: fd });
+        return await res.json();
+      }
+
+      // fetch cameras and populate selects
+      async function loadCameras(){
+        try{
+          const res = await fetch('/api/cameras/');
+          const cams = await res.json();
+          document.querySelectorAll('.cameraSelect').forEach(sel => {
+            sel.innerHTML = '';
+            // default: no camera selected
+            const defaultOpt = document.createElement('option');
+            defaultOpt.value = '';
+            defaultOpt.textContent = '-- None --';
+            sel.appendChild(defaultOpt);
+            cams.forEach(c => {
+              const opt = document.createElement('option');
+              opt.value = c.id;
+              opt.textContent = c.name + (c.enabled ? '' : ' (disabled)');
+              sel.appendChild(opt);
+            });
+            // trigger change so panels update visibility after loading
+            sel.dispatchEvent(new Event('change'));
+          });
+        }catch(err){
+          console.error('failed to load cameras', err);
+        }
+      }
+
+      loadCameras();
+
+      document.querySelectorAll('.panel').forEach(panel => {
+        const fileInput = panel.querySelector('.fileInput');
+        const uploadBtn = panel.querySelector('.uploadBtn');
+        const streamBtn = panel.querySelector('.streamBtn');
+        const useCameraBtn = panel.querySelector('.useCameraBtn');
+        const useLocalCameraBtn = panel.querySelector('.useLocalCameraBtn');
+        const cameraSelect = panel.querySelector('.cameraSelect');
+        const fileControls = panel.querySelector('.fileControls');
+        const resultVideo = panel.querySelector('.resultVideo');
+  let localStream = null;
+        let localWs = null;
+        let localCanvas = null;
+        let localCaptureInterval = null;
+        let previewVideo = null;
+  let maskPoints = [];
+  let maskCanvas = null;
+  let maskMode = false;
+
+        // toggle file controls and result video based on camera selection
+        const updateForCameraSelection = () => {
+          try{
+            if(cameraSelect.value){
+              // a camera is selected -> hide file-upload/stream controls and result video
+              if(fileControls) fileControls.style.display = 'none';
+              if(resultVideo) resultVideo.style.display = 'none';
+            } else {
+              if(fileControls) fileControls.style.display = '';
+              if(resultVideo) resultVideo.style.display = '';
+            }
+          }catch(e){ console.error('updateForCameraSelection', e); }
+        };
+        cameraSelect.addEventListener('change', updateForCameraSelection);
+
+        uploadBtn.addEventListener('click', async () => {
+          const file = fileInput.files[0];
+          if(!file){ alert('select a file'); return; }
+          // include mask if present
+          const maskToSend = maskPoints.length ? maskPoints.map(p => ({x: p.x, y: p.y})) : null;
+          const data = await postFile(file, false, maskToSend);
+          panel.querySelector('.status').textContent = 'job created: ' + data.id;
+          // subscribe to job updates
+          subscribeToJob(data.id, panel);
+        });
+
+        useCameraBtn.addEventListener('click', async () => {
+          const camId = cameraSelect.value;
+          if(!camId){ alert('select a camera'); return; }
+          // include mask if present
+          const maskToSend = maskPoints.length ? JSON.stringify(maskPoints) : null;
+          const payload = { camera_id: camId, panel_id: panel.dataset.idx };
+          if(maskToSend) payload.mask = maskToSend;
+          const res = await fetch('/api/streams/assign/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+          const data = await res.json();
+          if(res.ok){
+            panel.querySelector('.status').textContent = 'camera job created: ' + data.id;
+            // hide file controls/result since we're using a camera source
+            if(fileControls) fileControls.style.display = 'none';
+            if(resultVideo) resultVideo.style.display = 'none';
+            subscribeToJob(data.id, panel);
+          } else {
+            panel.querySelector('.status').textContent = 'error: ' + (data.detail || JSON.stringify(data));
+          }
+        });
+
+        streamBtn.addEventListener('click', async () => {
+          const file = fileInput.files[0];
+          if(!file){ alert('select a file to stream'); return; }
+          // connect to stream socket (server will create job id)
+          const streamId = panel.dataset.idx + '-' + Date.now();
+          const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + `/ws/streams/${streamId}/`);
+          const status = panel.querySelector('.status');
+          ws.binaryType = 'arraybuffer';
+
+          ws.onopen = async () => {
+            // if there's a mask, send it first so server records it
+            if(maskPoints && maskPoints.length){
+              ws.send(JSON.stringify({cmd: 'mask', mask: maskPoints}));
+            }
+            status.textContent = 'connected, sending file as binary';
+            const buf = await file.arrayBuffer();
+            ws.send(buf);
+            // signal end
+            ws.send(JSON.stringify({cmd: 'end'}));
+          };
+
+          ws.onmessage = (ev) => {
+            try{
+              const data = JSON.parse(ev.data);
+              if(data.job_id && data.message === 'connected'){
+                status.textContent = `stream connected, job ${data.job_id}`;
+                // subscribe to job updates
+                subscribeToJob(data.job_id, panel);
+              } else if(data.processing_enqueued){
+                status.textContent = 'processing enqueued';
+              } else {
+                status.textContent = JSON.stringify(data);
+              }
+            } catch(err){
+              status.textContent = ev.data;
+            }
+          };
+
+          ws.onclose = () => status.textContent += ' (closed)';
+        });
+
+        // Browser local camera flow: request permission, list devices, and stream frames to server
+        if(useLocalCameraBtn){
+          useLocalCameraBtn.addEventListener('click', async () => {
+            try{
+              if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+                const msg = 'getUserMedia not supported in this browser';
+                console.error(msg);
+                panel.querySelector('.status').textContent = msg;
+                return;
+              }
+
+              // ask for permission and get default stream
+              const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+              // permission granted; enumerate devices to populate choices (labels available now)
+              const devices = await navigator.mediaDevices.enumerateDevices();
+              // add local devices to this panel's select (prefix id with 'local-')
+              // remove previous local options
+              Array.from(cameraSelect.querySelectorAll('option')).forEach(o => { if(o.value && o.value.startsWith('local-')) o.remove(); });
+              devices.filter(d => d.kind === 'videoinput').forEach(d => {
+                const opt = document.createElement('option');
+                opt.value = 'local-' + d.deviceId;
+                opt.textContent = '[Local] ' + (d.label || 'Camera');
+                cameraSelect.appendChild(opt);
+              });
+
+              // create or reuse a preview video element in the panel
+              let previewWrap = panel.querySelector('.localPreviewWrap');
+              previewWrap.innerHTML = '';
+              previewVideo = document.createElement('video');
+              previewVideo.autoplay = true;
+              previewVideo.muted = true;
+              previewVideo.playsInline = true;
+              previewVideo.style.maxWidth = '100%';
+              previewWrap.appendChild(previewVideo);
+              previewVideo.srcObject = stream;
+              localStream = stream;
+
+              // open websocket to server stream endpoint (server creates job id)
+              const streamId = panel.dataset.idx + '-' + Date.now();
+              const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + `/ws/streams/${streamId}/`);
+              localWs = ws;
+
+              ws.binaryType = 'arraybuffer';
+              ws.onopen = () => {
+                panel.querySelector('.status').textContent = 'local camera connected, streaming...';
+                // if there's a mask, send it to server to persist
+                if(maskPoints && maskPoints.length){
+                  ws.send(JSON.stringify({cmd: 'mask', mask: maskPoints}));
+                }
+                // start sending frames at ~5 FPS
+                // hide file controls/result while local camera is active
+                if(fileControls) fileControls.style.display = 'none';
+                if(resultVideo) resultVideo.style.display = 'none';
+                localCanvas = document.createElement('canvas');
+                const fps = 5;
+                localCaptureInterval = setInterval(async () => {
+                  try{
+                    const w = previewVideo.videoWidth || 320;
+                    const h = previewVideo.videoHeight || 240;
+                    localCanvas.width = w;
+                    localCanvas.height = h;
+                    const ctx = localCanvas.getContext('2d');
+                    // if a mask is defined, draw black background and clip to polygon
+                    if(maskPoints && maskPoints.length > 2){
+                      // draw black background
+                      ctx.fillStyle = 'black';
+                      ctx.fillRect(0,0,w,h);
+                      ctx.save();
+                      ctx.beginPath();
+                      maskPoints.forEach((p, i) => {
+                        const px = (p.x <= 1 ? p.x * w : p.x);
+                        const py = (p.y <= 1 ? p.y * h : p.y);
+                        if(i===0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                      });
+                      ctx.closePath();
+                      ctx.clip();
+                      ctx.drawImage(previewVideo, 0, 0, w, h);
+                      ctx.restore();
+                    } else {
+                      ctx.drawImage(previewVideo, 0, 0, w, h);
+                    }
+                    // send frame as JPEG blob
+                    localCanvas.toBlob(async (blob) => {
+                      if(ws && ws.readyState === WebSocket.OPEN){
+                        const arr = await blob.arrayBuffer();
+                        ws.send(arr);
+                      }
+                    }, 'image/jpeg', 0.7);
+                  }catch(err){ console.error('frame send error', err); panel.querySelector('.status').textContent = 'frame send error: ' + (err.message || err.name || err); }
+                }, 1000 / fps);
+              };
+
+              ws.onmessage = (ev) => {
+                try{
+                  const data = JSON.parse(ev.data);
+                  if(data.job_id && data.message === 'connected'){
+                    panel.querySelector('.status').textContent = `stream connected, job ${data.job_id}`;
+                    // subscribe to job updates
+                    subscribeToJob(data.job_id, panel);
+                  }
+                } catch(err){ panel.querySelector('.status').textContent = ev.data; }
+              };
+
+              ws.onclose = () => { panel.querySelector('.status').textContent += ' (socket closed)'; };
+
+              // When user stops stream, send end message and cleanup
+              const stopLocal = async () => {
+                if(localCaptureInterval) clearInterval(localCaptureInterval);
+                if(localStream){ localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+                if(localWs && localWs.readyState === WebSocket.OPEN){ localWs.send(JSON.stringify({cmd:'end'})); localWs.close(); }
+                // remove preview
+                if(previewVideo){ previewVideo.pause(); previewVideo.srcObject = null; previewVideo.remove(); previewVideo = null; }
+              };
+
+              // attach a temporary stop button for the panel while streaming
+              let stopBtn = panel.querySelector('.stopLocalBtn');
+              if(!stopBtn){
+                stopBtn = document.createElement('button');
+                stopBtn.textContent = 'Stop Local Stream';
+                stopBtn.className = 'stopLocalBtn';
+                panel.appendChild(stopBtn);
+                stopBtn.addEventListener('click', stopLocal);
+              }
+
+            // Mask drawing UI: attach canvas overlay to previewWrap and wiring for draw/clear/finish
+            const drawBtn = panel.querySelector('.drawMaskBtn');
+            const finishBtn = panel.querySelector('.finishMaskBtn');
+            const clearBtn = panel.querySelector('.clearMaskBtn');
+
+            // reuse previewWrap defined earlier
+            const ensureMaskCanvas = () => {
+              if(!maskCanvas){
+                maskCanvas = document.createElement('canvas');
+                // place overlay absolutely on top of the video
+                maskCanvas.style.position = 'absolute';
+                maskCanvas.style.top = '0';
+                maskCanvas.style.left = '0';
+                maskCanvas.style.zIndex = '50';
+                maskCanvas.style.pointerEvents = 'auto';
+                maskCanvas.style.cursor = 'crosshair';
+                // make the previewWrap a positioned container
+                previewWrap.style.position = 'relative';
+                // append after the video so it sits on top
+                previewWrap.appendChild(maskCanvas);
+                // when video metadata loads, size the canvas to match
+                if(previewVideo){
+                  previewVideo.addEventListener('loadedmetadata', resizeMaskCanvas);
+                }
+                // also resize on window resize to keep overlay aligned
+                window.addEventListener('resize', resizeMaskCanvas);
+              }
+            };
+
+            const resizeMaskCanvas = () => {
+              if(!maskCanvas || !previewVideo) return;
+              // video display size in CSS pixels
+              const rect = previewVideo.getBoundingClientRect();
+              const displayW = rect.width;
+              const displayH = rect.height;
+              // set canvas CSS size to match video displayed size
+              maskCanvas.style.width = displayW + 'px';
+              maskCanvas.style.height = displayH + 'px';
+              // set internal pixel buffer to video intrinsic size for accurate coords
+              const intrinsicW = previewVideo.videoWidth || displayW;
+              const intrinsicH = previewVideo.videoHeight || displayH;
+              maskCanvas.width = intrinsicW;
+              maskCanvas.height = intrinsicH;
+              // ensure canvas is positioned and sized at top-left of video
+              const parentRect = previewWrap.getBoundingClientRect();
+              maskCanvas.style.left = (previewVideo.offsetLeft || 0) + 'px';
+              maskCanvas.style.top = (previewVideo.offsetTop || 0) + 'px';
+              drawOverlay();
+            };
+
+            let dragging = false;
+            let dragStart = null;
+            let origPoints = null;
+
+            const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+            const isPointInPolygon = (x, y, poly) => {
+              // ray-casting algorithm -- x,y in intrinsic pixel coords, poly points normalized (0..1)
+              let inside = false;
+              for(let i=0, j=poly.length-1; i<poly.length; j=i++){
+                const xi = poly[i].x * maskCanvas.width, yi = poly[i].y * maskCanvas.height;
+                const xj = poly[j].x * maskCanvas.width, yj = poly[j].y * maskCanvas.height;
+                const intersect = ((yi>y) !== (yj>y)) && (x < (xj-xi) * (y-yi) / (yj-yi + 0.0000001) + xi);
+                if(intersect) inside = !inside;
+              }
+              return inside;
+            };
+
+            const onPointerDown = (ev) => {
+              if(!maskCanvas) return;
+              if(maskMode) return; // don't start drag while drawing
+              const rect = maskCanvas.getBoundingClientRect();
+              const px_disp = ev.clientX - rect.left;
+              const py_disp = ev.clientY - rect.top;
+              const scaleX = maskCanvas.width / rect.width;
+              const scaleY = maskCanvas.height / rect.height;
+              const px = px_disp * scaleX;
+              const py = py_disp * scaleY;
+              if(maskPoints && maskPoints.length >= 3 && isPointInPolygon(px, py, maskPoints)){
+                dragging = true;
+                dragStart = {x: px, y: py};
+                // deep copy original points
+                origPoints = maskPoints.map(p => ({x: p.x, y: p.y}));
+                maskCanvas.setPointerCapture && maskCanvas.setPointerCapture(ev.pointerId);
+              }
+            };
+
+            const onPointerMove = (ev) => {
+              if(!dragging) return;
+              const rect = maskCanvas.getBoundingClientRect();
+              const px_disp = ev.clientX - rect.left;
+              const py_disp = ev.clientY - rect.top;
+              const scaleX = maskCanvas.width / rect.width;
+              const scaleY = maskCanvas.height / rect.height;
+              const px = px_disp * scaleX;
+              const py = py_disp * scaleY;
+              const dx = (px - dragStart.x) / maskCanvas.width; // normalized delta
+              const dy = (py - dragStart.y) / maskCanvas.height;
+              // apply delta to origPoints and clamp
+              maskPoints = origPoints.map(p => ({ x: clamp01(p.x + dx), y: clamp01(p.y + dy) }));
+              drawOverlay();
+            };
+
+            const onPointerUp = (ev) => {
+              if(!dragging) return;
+              dragging = false;
+              dragStart = null;
+              origPoints = null;
+              try{ maskCanvas.releasePointerCapture && maskCanvas.releasePointerCapture(ev.pointerId); }catch(e){}
+              // optionally send mask to server now if localWs exists
+              if(localWs && localWs.readyState === WebSocket.OPEN){
+                localWs.send(JSON.stringify({cmd:'mask', mask: maskPoints}));
+              }
+            };
+
+            const drawOverlay = () => {
+              if(!maskCanvas) return;
+              const ctx = maskCanvas.getContext('2d');
+              ctx.clearRect(0,0,maskCanvas.width, maskCanvas.height);
+              if(maskPoints && maskPoints.length){
+                // filled polygon (semi-transparent)
+                ctx.fillStyle = 'rgba(255,0,0,0.25)';
+                ctx.strokeStyle = 'red';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                maskPoints.forEach((p, i) => {
+                  const px = (p.x <= 1 ? p.x * maskCanvas.width : p.x);
+                  const py = (p.y <= 1 ? p.y * maskCanvas.height : p.y);
+                  if(i===0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                });
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // draw green markers for each clicked point
+                const markerRadius = Math.max(4, Math.round(Math.min(maskCanvas.width, maskCanvas.height) * 0.01));
+                maskPoints.forEach((p, i) => {
+                  const px = (p.x <= 1 ? p.x * maskCanvas.width : p.x);
+                  const py = (p.y <= 1 ? p.y * maskCanvas.height : p.y);
+                  // outer circle (white border)
+                  ctx.beginPath();
+                  ctx.fillStyle = 'white';
+                  ctx.arc(px, py, markerRadius+2, 0, Math.PI * 2);
+                  ctx.fill();
+                  // inner green circle
+                  ctx.beginPath();
+                  ctx.fillStyle = 'green';
+                  ctx.arc(px, py, markerRadius, 0, Math.PI * 2);
+                  ctx.fill();
+                });
+              }
+            };
+
+            drawBtn.addEventListener('click', () => {
+              // start mask mode
+              maskMode = true;
+              ensureMaskCanvas();
+              resizeMaskCanvas();
+              maskCanvas.addEventListener('click', maskCanvasClick);
+              // attach pointer handlers for drag only when canvas exists
+              maskCanvas.addEventListener('pointerdown', onPointerDown);
+              maskCanvas.addEventListener('pointermove', onPointerMove);
+              maskCanvas.addEventListener('pointerup', onPointerUp);
+              maskCanvas.addEventListener('pointercancel', onPointerUp);
+              drawBtn.style.display = 'none';
+              finishBtn.style.display = '';
+            });
+
+            finishBtn.addEventListener('click', () => {
+              maskMode = false;
+              if(maskCanvas) maskCanvas.removeEventListener('click', maskCanvasClick);
+              finishBtn.style.display = 'none';
+              if(maskCanvas){
+                maskCanvas.removeEventListener('pointerdown', onPointerDown);
+                maskCanvas.removeEventListener('pointermove', onPointerMove);
+                maskCanvas.removeEventListener('pointerup', onPointerUp);
+                maskCanvas.removeEventListener('pointercancel', onPointerUp);
+              }
+              drawBtn.style.display = '';
+              drawOverlay();
+            });
+
+            clearBtn.addEventListener('click', () => {
+              maskPoints = [];
+              drawOverlay();
+              // restore file controls if none selected
+              if(!cameraSelect.value){ if(fileControls) fileControls.style.display = ''; if(resultVideo) resultVideo.style.display = ''; }
+            });
+
+            const maskCanvasClick = (ev) => {
+              if(!maskMode) return;
+              // compute click relative to canvas display coordinates and normalize against intrinsic pixel size
+              const rect = maskCanvas.getBoundingClientRect();
+              const cx_display = ev.clientX - rect.left;
+              const cy_display = ev.clientY - rect.top;
+              // map display coords to intrinsic pixel coords
+              const scaleX = maskCanvas.width / rect.width;
+              const scaleY = maskCanvas.height / rect.height;
+              const cx = cx_display * scaleX;
+              const cy = cy_display * scaleY;
+              // store normalized coords (0..1) relative to intrinsic pixel buffer
+              const nx = cx / maskCanvas.width;
+              const ny = cy / maskCanvas.height;
+
+              // If user clicks near the first point and we have at least 3 points, auto-finish the polygon
+              if(maskPoints.length >= 3){
+                const first = maskPoints[0];
+                // compute first point in display pixels for distance check
+                const first_display_x = first.x * rect.width;
+                const first_display_y = first.y * rect.height;
+                const dx = cx_display - first_display_x;
+                const dy = cy_display - first_display_y;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                const CLOSE_PX = Math.max(8, Math.min(20, Math.round(Math.min(rect.width, rect.height) * 0.02)));
+                if(dist <= CLOSE_PX){
+                  // finish mask
+                  maskMode = false;
+                  if(maskCanvas) maskCanvas.removeEventListener('click', maskCanvasClick);
+                  finishBtn.style.display = 'none';
+                  drawBtn.style.display = '';
+                  drawOverlay();
+                  return;
+                }
+              }
+
+              maskPoints.push({x: nx, y: ny});
+              drawOverlay();
+            };
+
+            }catch(err){
+              console.error('camera permission denied or error', err);
+              const msg = (err && err.name ? err.name + ': ' : '') + (err && err.message ? err.message : String(err));
+              panel.querySelector('.status').textContent = 'camera permission denied or error - ' + msg;
+            }
+          });
+        }
+      });
+
+      // Global request permission button: useful to trigger browser prompt independently
+      const requestBtn = document.getElementById('requestPermissionBtn');
+      const globalMsg = document.getElementById('globalMsg');
+      requestBtn.addEventListener('click', async () => {
+        if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+          globalMsg.textContent = 'getUserMedia not supported in this browser';
+          return;
+        }
+        try{
+          const s = await navigator.mediaDevices.getUserMedia({video:true});
+          // immediately stop tracks (we just wanted the permission)
+          s.getTracks().forEach(t => t.stop());
+          globalMsg.textContent = 'camera permission granted';
+          // refresh camera list so labels appear
+          loadCameras();
+        }catch(err){
+          const msg = (err && err.name ? err.name + ': ' : '') + (err && err.message ? err.message : String(err));
+          globalMsg.textContent = 'permission error - ' + msg;
+          console.error('permission error', err);
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,9 @@
+Django>=4.2
+djangorestframework
+celery[redis]
+redis
+channels
+channels-redis
+uvicorn
+moviepy
+Pillow
