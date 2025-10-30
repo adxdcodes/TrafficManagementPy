@@ -1,0 +1,20 @@
+# Requirements for GPU-enabled environment
+# NOTE: Install the correct torch wheel for your CUDA version following https://pytorch.org
+# Example (DO NOT add this to the file; run in terminal instead):
+# pip install torch --index-url https://download.pytorch.org/whl/cu118
+
+Django>=4.2
+djangorestframework
+celery[redis]
+redis
+channels
+channels-redis
+uvicorn
+moviepy
+Pillow
+opencv-python-headless
+onnxruntime-gpu
+ultralytics
+psutil
+pynvml
+# torch should be installed with the right CUDA variant as per your GPU and drivers

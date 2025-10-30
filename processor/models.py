@@ -18,6 +18,10 @@ class VideoJob(models.Model):
     result_json = models.JSONField(null=True, blank=True)
     # optional polygon mask specified as a list of normalized points [{"x":0.1,"y":0.2}, ...]
     mask_json = models.JSONField(null=True, blank=True)
+    # whether this job is allowed to fallback to CPU if GPU is requested but unavailable
+    allow_cpu_fallback = models.BooleanField(default=True)
+    # desired processing FPS (sampling rate) - frontend may set this per job
+    target_fps = models.FloatField(default=5.0)
     logs = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(default=timezone.now)
     started_at = models.DateTimeField(null=True, blank=True)

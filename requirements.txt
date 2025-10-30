@@ -7,3 +7,11 @@ channels-redis
 uvicorn
 moviepy
 Pillow
+
+# Optional / recommended for production YOLOv8 processing:
+# ultralytics            # YOLOv8 model (install matching torch/cuda)
+# torch                 # install with the correct CUDA version for your GPU
+# onnxruntime
+# opencv-python-headless
+# psutil
+# pynvml                # optional: query NVIDIA GPU memory

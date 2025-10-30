@@ -16,6 +16,11 @@ class VideoUploadView(APIView):
     def post(self, request, format=None):
         file_obj = request.FILES.get('file')
         wants_gpu = request.data.get('wants_gpu', 'false').lower() in ('1', 'true', 'yes')
+        allow_cpu_fallback = request.data.get('allow_cpu_fallback', 'true').lower() in ('1', 'true', 'yes')
+        try:
+            target_fps = float(request.data.get('target_fps', 5.0))
+        except Exception:
+            target_fps = 5.0
         # optional mask sent as JSON (either a string or object)
         mask = request.data.get('mask')
         try:
@@ -30,16 +35,16 @@ class VideoUploadView(APIView):
         if not file_obj:
             return Response({'detail': 'No file uploaded.'}, status=status.HTTP_400_BAD_REQUEST)
 
-            if file_obj.size > settings.MAX_UPLOAD_SIZE:
-                return Response({'detail': 'File too large.'}, status=status.HTTP_400_BAD_REQUEST)
+        if getattr(settings, 'MAX_UPLOAD_SIZE', None) and file_obj.size > settings.MAX_UPLOAD_SIZE:
+            return Response({'detail': 'File too large.'}, status=status.HTTP_400_BAD_REQUEST)
 
-            job = VideoJob.objects.create(uploaded_file=file_obj, wants_gpu=wants_gpu, mask_json=mask_parsed)
+        job = VideoJob.objects.create(uploaded_file=file_obj, wants_gpu=wants_gpu, allow_cpu_fallback=allow_cpu_fallback, target_fps=target_fps, mask_json=mask_parsed)
 
-            # enqueue processing task
-            process_video_task.delay(job.id)
+        # enqueue processing task
+        process_video_task.delay(job.id)
 
-            serializer = VideoJobSerializer(job)
-            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        serializer = VideoJobSerializer(job)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
 class VideoJobDetail(APIView):
@@ -93,7 +98,13 @@ class AssignCameraToStreamView(APIView):
             mask_parsed = None
 
         # create job and enqueue camera streaming task (stub)
-        job = VideoJob.objects.create(wants_gpu=False, mask_json=mask_parsed)
+        # accept optional target_fps and allow_cpu_fallback from payload
+        try:
+            target_fps = float(request.data.get('target_fps', 5.0))
+        except Exception:
+            target_fps = 5.0
+        allow_cpu_fallback = request.data.get('allow_cpu_fallback', 'true') in ('1', 'true', 'yes', True)
+        job = VideoJob.objects.create(wants_gpu=False, allow_cpu_fallback=allow_cpu_fallback, target_fps=target_fps, mask_json=mask_parsed)
         camera_stream_task.delay(job.id, camera.source_url)
 
         serializer = VideoJobSerializer(job)

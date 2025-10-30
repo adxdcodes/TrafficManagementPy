@@ -9,6 +9,14 @@ from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
 import shutil
 import json
+try:
+    from ml_model.yolov8_model import YOLOV8Model
+except Exception:
+    YOLOV8Model = None
+try:
+    import torch
+except Exception:
+    torch = None
 def crop_video_to_bbox(input_path, mask_json, out_path):
     """
     Crop input video to the bounding box of the provided polygon mask_json.
@@ -92,10 +100,55 @@ def process_video_task(self, job_id):
         'job_id': job.id,
     })
 
-    model = YOLOStub(use_gpu=job.wants_gpu)
+    # Decide backend: prefer YOLOV8Model if available
+    model = None
+    if YOLOV8Model is not None:
+        model = YOLOV8Model()
+    else:
+        model = YOLOStub(use_gpu=job.wants_gpu)
+
+    def gpu_is_available() -> bool:
+        try:
+            if torch is not None and getattr(torch, 'cuda', None) is not None:
+                return torch.cuda.is_available()
+        except Exception:
+            pass
+        return False
+
+    # Scheduling policy: if job requests GPU but GPU not available -> either fallback to CPU or queue
+    use_gpu = bool(job.wants_gpu)
+    if job.wants_gpu and not gpu_is_available():
+        if job.allow_cpu_fallback:
+            job.logs += 'GPU requested but not available; falling back to CPU as allow_cpu_fallback=True.\n'
+            use_gpu = False
+            job.save()
+            async_to_sync(channel_layer.group_send)(group_name, {
+                'type': 'job.message', 'event': 'progress', 'job_id': job.id,
+                'progress': job.progress, 'note': 'GPU not available; running on CPU fallback.'
+            })
+        else:
+            # requeue the job to check again later
+            job.status = 'pending'
+            job.logs += 'GPU requested but not available; requeueing job to wait for GPU.\n'
+            job.save()
+            async_to_sync(channel_layer.group_send)(group_name, {
+                'type': 'job.message', 'event': 'estimate', 'job_id': job.id,
+                'estimate': {'queued_for_gpu': True}
+            })
+            # schedule retry after a short delay
+            process_video_task.apply_async((job.id,), countdown=10)
+            return {'status': 'requeued', 'job': job.id}
 
     # estimate
-    estimate = model.estimate_resources(str(job.uploaded_file.path))
+    try:
+        estimate = model.estimate_resources(str(job.uploaded_file.path))
+    except Exception:
+        # if model doesn't implement estimate_resources, provide basic heuristic
+        try:
+            size_mb = os.path.getsize(str(job.uploaded_file.path)) / (1024 * 1024)
+        except Exception:
+            size_mb = 10.0
+        estimate = {'estimated_time_seconds': max(1.0, size_mb * 0.5), 'estimated_gpu_available': gpu_is_available()}
     job.logs += f"Estimate: {estimate}\n"
     job.save()
 
@@ -107,15 +160,30 @@ def process_video_task(self, job_id):
     })
 
     # simulate processing with progress updates
-    def on_progress(p):
-        job.progress = int(p * 100)
-        job.save()
-        async_to_sync(channel_layer.group_send)(group_name, {
-            'type': 'job.message',
-            'event': 'progress',
-            'job_id': job.id,
-            'progress': job.progress,
-        })
+    # progress callback adapts model progress events into websocket group messages
+    def on_progress(event: dict):
+        try:
+            if not isinstance(event, dict):
+                return
+            ev = event.get('event')
+            if ev == 'counts':
+                # counts update
+                async_to_sync(channel_layer.group_send)(group_name, {
+                    'type': 'job.message', 'event': 'counts', 'job_id': job.id, 'counts': event.get('counts', {})
+                })
+            elif ev == 'progress':
+                pct = int(event.get('progress', 0))
+                job.progress = pct
+                job.save()
+                async_to_sync(channel_layer.group_send)(group_name, {'type': 'job.message', 'event': 'progress', 'job_id': job.id, 'progress': job.progress})
+            elif ev == 'finished':
+                # final event will be handled below after process returns
+                async_to_sync(channel_layer.group_send)(group_name, {'type': 'job.message', 'event': 'finished', 'job_id': job.id, 'result': event.get('result')})
+            else:
+                # generic event
+                async_to_sync(channel_layer.group_send)(group_name, {'type': 'job.message', 'event': ev or 'event', 'job_id': job.id, 'data': event})
+        except Exception:
+            pass
 
     input_path = str(job.uploaded_file.path)
     # if mask present, crop to its bounding box to reduce processing
@@ -127,16 +195,28 @@ def process_video_task(self, job_id):
     else:
         input_to_process = input_path
 
-    result = model.process(input_to_process, settings.MEDIA_ROOT + f'/results/job_{job.id}.mp4', on_progress=on_progress)
+    # call model.process; pass mask, desired fps and whether to use gpu
+    try:
+        result = model.process(input_to_process,
+                               settings.MEDIA_ROOT + f'/results/job_{job.id}.mp4',
+                               use_gpu=use_gpu,
+                               progress_cb=on_progress,
+                               mask=job.mask_json,
+                               target_fps=getattr(job, 'target_fps', 5.0),
+                               emit_interval_ms=500)
+    except TypeError:
+        # fallback for older stub signature
+        result = model.process(input_to_process, settings.MEDIA_ROOT + f'/results/job_{job.id}.mp4', on_progress=on_progress)
 
     # attach result file if exists
-    output_path = result.get('output_video')
+    output_path = result.get('result_file') or result.get('output_video')
     if output_path and os.path.exists(output_path):
         with open(output_path, 'rb') as f:
             django_file = File(f)
             job.result_file.save(os.path.basename(output_path), django_file, save=False)
 
-    job.result_json = result.get('metadata')
+    # metadata may be under different keys depending on backend
+    job.result_json = result.get('metadata') or result.get('per_frame') or result
     job.progress = 100
     job.status = 'success'
     job.finished_at = None

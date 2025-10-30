@@ -22,6 +22,11 @@
   <button class="clearMaskBtn">Clear Mask</button>
         <div class="fileControls" style="margin-top:8px">
           <input type="file" class="fileInput" />
+          <div style="margin-top:6px">
+            <label>Target FPS: <span class="fpsLabel">5</span></label>
+            <input type="range" min="1" max="30" value="5" class="fpsRange" />
+            <label style="margin-left:8px"><input type="checkbox" class="allowCpuFallback" checked /> Allow CPU fallback</label>
+          </div>
           <button class="uploadBtn">Upload File</button>
           <button class="streamBtn">Send as Stream</button>
         </div>
@@ -128,10 +133,12 @@
         ws.onclose = () => { status.textContent += ' (socket closed)'; };
       }
 
-      async function postFile(file, wants_gpu=false, mask=null){
+      async function postFile(file, wants_gpu=false, mask=null, target_fps=5, allow_cpu_fallback=true){
         const fd = new FormData();
         fd.append('file', file);
         fd.append('wants_gpu', wants_gpu ? 'true' : 'false');
+        fd.append('allow_cpu_fallback', allow_cpu_fallback ? 'true' : 'false');
+        fd.append('target_fps', String(target_fps));
         if(mask){ fd.append('mask', JSON.stringify(mask)); }
         const res = await fetch('/api/videos/', { method: 'POST', body: fd });
         return await res.json();
@@ -169,6 +176,11 @@
         const fileInput = panel.querySelector('.fileInput');
         const uploadBtn = panel.querySelector('.uploadBtn');
         const streamBtn = panel.querySelector('.streamBtn');
+        const fpsRange = panel.querySelector('.fpsRange');
+        const fpsLabel = panel.querySelector('.fpsLabel');
+        if(fpsRange && fpsLabel){
+          fpsRange.addEventListener('input', () => { fpsLabel.textContent = fpsRange.value; });
+        }
         const useCameraBtn = panel.querySelector('.useCameraBtn');
         const useLocalCameraBtn = panel.querySelector('.useLocalCameraBtn');
         const cameraSelect = panel.querySelector('.cameraSelect');
@@ -203,7 +215,9 @@
           if(!file){ alert('select a file'); return; }
           // include mask if present
           const maskToSend = maskPoints.length ? maskPoints.map(p => ({x: p.x, y: p.y})) : null;
-          const data = await postFile(file, false, maskToSend);
+          const fps = panel.querySelector('.fpsRange') ? Number(panel.querySelector('.fpsRange').value) : 5;
+          const allowCpu = panel.querySelector('.allowCpuFallback') ? panel.querySelector('.allowCpuFallback').checked : true;
+          const data = await postFile(file, false, maskToSend, fps, allowCpu);
           panel.querySelector('.status').textContent = 'job created: ' + data.id;
           // subscribe to job updates
           subscribeToJob(data.id, panel);
@@ -214,7 +228,9 @@
           if(!camId){ alert('select a camera'); return; }
           // include mask if present
           const maskToSend = maskPoints.length ? JSON.stringify(maskPoints) : null;
-          const payload = { camera_id: camId, panel_id: panel.dataset.idx };
+          const fps = panel.querySelector('.fpsRange') ? Number(panel.querySelector('.fpsRange').value) : 5;
+          const allowCpu = panel.querySelector('.allowCpuFallback') ? panel.querySelector('.allowCpuFallback').checked : true;
+          const payload = { camera_id: camId, panel_id: panel.dataset.idx, target_fps: fps, allow_cpu_fallback: allowCpu };
           if(maskToSend) payload.mask = maskToSend;
           const res = await fetch('/api/streams/assign/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
           const data = await res.json();
@@ -239,7 +255,11 @@
           ws.binaryType = 'arraybuffer';
 
           ws.onopen = async () => {
-            // if there's a mask, send it first so server records it
+            // send metadata first (fps, wants_gpu preference, allow CPU fallback) so server can create job accordingly
+            const fps = panel.querySelector('.fpsRange') ? Number(panel.querySelector('.fpsRange').value) : 5;
+            const allowCpu = panel.querySelector('.allowCpuFallback') ? panel.querySelector('.allowCpuFallback').checked : true;
+            ws.send(JSON.stringify({cmd: 'meta', wants_gpu: false, allow_cpu_fallback: allowCpu, target_fps: fps}));
+            // if there's a mask, send it so server records it
             if(maskPoints && maskPoints.length){
               ws.send(JSON.stringify({cmd: 'mask', mask: maskPoints}));
             }
@@ -315,16 +335,20 @@
               ws.binaryType = 'arraybuffer';
               ws.onopen = () => {
                 panel.querySelector('.status').textContent = 'local camera connected, streaming...';
+                // send metadata first (fps, allow_cpu_fallback)
+                let fps = panel.querySelector('.fpsRange') ? Number(panel.querySelector('.fpsRange').value) : 5;
+                const allowCpu = panel.querySelector('.allowCpuFallback') ? panel.querySelector('.allowCpuFallback').checked : true;
+                ws.send(JSON.stringify({cmd: 'meta', wants_gpu: false, allow_cpu_fallback: allowCpu, target_fps: fps}));
                 // if there's a mask, send it to server to persist
                 if(maskPoints && maskPoints.length){
                   ws.send(JSON.stringify({cmd: 'mask', mask: maskPoints}));
                 }
-                // start sending frames at ~5 FPS
+                // start sending frames at configured FPS
                 // hide file controls/result while local camera is active
                 if(fileControls) fileControls.style.display = 'none';
                 if(resultVideo) resultVideo.style.display = 'none';
                 localCanvas = document.createElement('canvas');
-                const fps = 5;
+                const captureFps = panel.querySelector('.fpsRange') ? Number(panel.querySelector('.fpsRange').value) : 5;
                 localCaptureInterval = setInterval(async () => {
                   try{
                     const w = previewVideo.videoWidth || 320;
@@ -359,7 +383,7 @@
                       }
                     }, 'image/jpeg', 0.7);
                   }catch(err){ console.error('frame send error', err); panel.querySelector('.status').textContent = 'frame send error: ' + (err.message || err.name || err); }
-                }, 1000 / fps);
+                }, 1000 / captureFps);
               };
 
               ws.onmessage = (ev) => {

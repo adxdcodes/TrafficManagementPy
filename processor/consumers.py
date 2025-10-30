@@ -50,6 +50,28 @@ class StreamConsumer(AsyncWebsocketConsumer):
                 except Exception:
                     await self.send_json({'job_id': self.job_id, 'message': 'mask_save_failed'})
                 return
+            # accept meta information (wants_gpu, allow_cpu_fallback, target_fps)
+            if cmd == 'meta':
+                wants_gpu = data.get('wants_gpu')
+                allow_cpu = data.get('allow_cpu_fallback')
+                target_fps = data.get('target_fps')
+                # normalize and persist
+                update_fields = {}
+                if wants_gpu is not None:
+                    update_fields['wants_gpu'] = bool(wants_gpu)
+                if allow_cpu is not None:
+                    update_fields['allow_cpu_fallback'] = bool(allow_cpu)
+                if target_fps is not None:
+                    try:
+                        update_fields['target_fps'] = float(target_fps)
+                    except Exception:
+                        pass
+                if update_fields:
+                    await database_sync_to_async(VideoJob.objects.filter(pk=self.job_id).update)(**update_fields)
+                    await self.send_json({'job_id': self.job_id, 'message': 'meta_saved', 'meta': update_fields})
+                else:
+                    await self.send_json({'job_id': self.job_id, 'message': 'meta_ignored'})
+                return
             if cmd == 'end':
                 # pretend the bin file is our upload and enqueue processing
                 bin_path = os.path.join(settings.MEDIA_ROOT, 'streams', f'stream_{self.job_id}.bin')

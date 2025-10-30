@@ -1,0 +1,17 @@
+# Requirements for development / CPU-only environment
+Django>=4.2
+djangorestframework
+celery[redis]
+redis
+channels
+channels-redis
+uvicorn
+moviepy
+Pillow
+opencv-python-headless
+onnxruntime
+ultralytics
+psutil
+# Optional: pynvml (not required for CPU)
+# pynvml
+# Note: install CPU build of torch separately (see commands in README or below).
