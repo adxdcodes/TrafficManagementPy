@@ -1,0 +1,14 @@
+
+
+to start the container
+docker run --name traffic-redis -p 6379:6379 -d redis:7
+
+after container is running container id "6de6d51c79afb049ce68ec246c44ba4f65778015af13949bc0285c5e4eccc1c1"
+
+
+$env:CELERY_BROKER_URL='redis://127.0.0.1:6379/0'
+$env:CELERY_RESULT_BACKEND='redis://127.0.0.1:6379/0'
+.\.venv\Scripts\python.exe -m celery -A tm_project worker -l info -P solo
+
+then frontend could be started 
+py manage.py runserver

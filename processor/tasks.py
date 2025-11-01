@@ -167,10 +167,24 @@ def process_video_task(self, job_id):
                 return
             ev = event.get('event')
             if ev == 'counts':
-                # counts update
-                async_to_sync(channel_layer.group_send)(group_name, {
-                    'type': 'job.message', 'event': 'counts', 'job_id': job.id, 'counts': event.get('counts', {})
-                })
+                # counts update — forward counts and optional preview frame (base64 JPEG) as 'preview'
+                counts = event.get('counts', {})
+                frame_b64 = event.get('frame_b64')
+                if frame_b64:
+                    async_to_sync(channel_layer.group_send)(group_name, {
+                        'type': 'job.message',
+                        'event': 'preview',
+                        'job_id': job.id,
+                        'counts': counts,
+                        'frame_b64': frame_b64,
+                        'processed_frames': event.get('processed_frames'),
+                        'frame_index': event.get('frame_index'),
+                        'elapsed_seconds': event.get('elapsed_seconds')
+                    })
+                else:
+                    async_to_sync(channel_layer.group_send)(group_name, {
+                        'type': 'job.message', 'event': 'counts', 'job_id': job.id, 'counts': counts
+                    })
             elif ev == 'progress':
                 pct = int(event.get('progress', 0))
                 job.progress = pct

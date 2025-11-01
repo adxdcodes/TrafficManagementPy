@@ -55,7 +55,8 @@ TEMPLATES = [
 ASGI_APPLICATION = 'tm_project.asgi.application'
 
 # Channels config (Redis URL configurable via REDIS_URL)
-REDIS_URL = os.environ.get('REDIS_URL', 'redis://redis:6379/0')
+# Default to localhost for developer host processes. Docker compose may set REDIS_URL=redis://redis:6379/0 when running in containers.
+REDIS_URL = os.environ.get('REDIS_URL', 'redis://127.0.0.1:6379/0')
 CHANNEL_LAYERS = {
     'default': {
         'BACKEND': 'channels_redis.core.RedisChannelLayer',

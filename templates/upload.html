@@ -31,6 +31,7 @@
           <button class="streamBtn">Send as Stream</button>
         </div>
         <div class="localPreviewWrap" style="margin-top:8px"></div>
+  <img class="livePreview" style="max-width:100%;display:none;margin-top:8px" />
         <div class="status"></div>
         <video class="resultVideo" controls style="max-width:100%"></video>
         <pre class="resultJson"></pre>
@@ -120,6 +121,16 @@
                 // set video src
                 resultVideo.src = data.result.result_file_url;
               }
+            } else if(data.event === 'preview'){
+              // live preview frame (base64 JPEG) and counts
+              const img = panel.querySelector('.livePreview');
+              if(data.frame_b64){
+                img.src = 'data:image/jpeg;base64,' + data.frame_b64;
+                img.style.display = '';
+              }
+              if(data.counts){
+                status.textContent = 'counts: ' + JSON.stringify(data.counts);
+              }
             } else if(data.event === 'started'){
               status.textContent = 'started';
             } else {
@@ -194,6 +205,170 @@
   let maskPoints = [];
   let maskCanvas = null;
   let maskMode = false;
+
+        // Helper functions for mask UI (shared for file preview and local camera)
+        const ensureMaskCanvas = () => {
+          const previewWrap = panel.querySelector('.localPreviewWrap');
+          if(!maskCanvas){
+            maskCanvas = document.createElement('canvas');
+            maskCanvas.style.position = 'absolute';
+            maskCanvas.style.top = '0';
+            maskCanvas.style.left = '0';
+            maskCanvas.style.zIndex = '50';
+            maskCanvas.style.pointerEvents = 'auto';
+            maskCanvas.style.cursor = 'crosshair';
+            previewWrap.style.position = 'relative';
+            previewWrap.appendChild(maskCanvas);
+            if(previewVideo){
+              previewVideo.addEventListener('loadedmetadata', resizeMaskCanvas);
+            }
+            window.addEventListener('resize', resizeMaskCanvas);
+          }
+        };
+
+        const resizeMaskCanvas = () => {
+          const previewWrap = panel.querySelector('.localPreviewWrap');
+          if(!maskCanvas || !previewVideo) return;
+          const rect = previewVideo.getBoundingClientRect();
+          const displayW = rect.width;
+          const displayH = rect.height;
+          maskCanvas.style.width = displayW + 'px';
+          maskCanvas.style.height = displayH + 'px';
+          const intrinsicW = previewVideo.videoWidth || displayW;
+          const intrinsicH = previewVideo.videoHeight || displayH;
+          maskCanvas.width = intrinsicW;
+          maskCanvas.height = intrinsicH;
+          maskCanvas.style.left = (previewVideo.offsetLeft || 0) + 'px';
+          maskCanvas.style.top = (previewVideo.offsetTop || 0) + 'px';
+          drawOverlay();
+        };
+
+        const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+        const isPointInPolygon = (x, y, poly) => {
+          if(!maskCanvas) return false;
+          let inside = false;
+          for(let i=0, j=poly.length-1; i<poly.length; j=i++){
+            const xi = poly[i].x * maskCanvas.width, yi = poly[i].y * maskCanvas.height;
+            const xj = poly[j].x * maskCanvas.width, yj = poly[j].y * maskCanvas.height;
+            const intersect = ((yi>y) !== (yj>y)) && (x < (xj-xi) * (y-yi) / (yj-yi + 0.0000001) + xi);
+            if(intersect) inside = !inside;
+          }
+          return inside;
+        };
+
+        let dragging = false;
+        let dragStart = null;
+        let origPoints = null;
+
+        const onPointerDown = (ev) => {
+          if(!maskCanvas) return;
+          if(maskMode) return;
+          const rect = maskCanvas.getBoundingClientRect();
+          const px_disp = ev.clientX - rect.left;
+          const py_disp = ev.clientY - rect.top;
+          const scaleX = maskCanvas.width / rect.width;
+          const scaleY = maskCanvas.height / rect.height;
+          const px = px_disp * scaleX;
+          const py = py_disp * scaleY;
+          if(maskPoints && maskPoints.length >= 3 && isPointInPolygon(px, py, maskPoints)){
+            dragging = true;
+            dragStart = {x: px, y: py};
+            origPoints = maskPoints.map(p => ({x: p.x, y: p.y}));
+            maskCanvas.setPointerCapture && maskCanvas.setPointerCapture(ev.pointerId);
+          }
+        };
+
+        const onPointerMove = (ev) => {
+          if(!dragging) return;
+          const rect = maskCanvas.getBoundingClientRect();
+          const px_disp = ev.clientX - rect.left;
+          const py_disp = ev.clientY - rect.top;
+          const scaleX = maskCanvas.width / rect.width;
+          const scaleY = maskCanvas.height / rect.height;
+          const px = px_disp * scaleX;
+          const py = py_disp * scaleY;
+          const dx = (px - dragStart.x) / maskCanvas.width;
+          const dy = (py - dragStart.y) / maskCanvas.height;
+          maskPoints = origPoints.map(p => ({ x: clamp01(p.x + dx), y: clamp01(p.y + dy) }));
+          drawOverlay();
+        };
+
+        const onPointerUp = (ev) => {
+          if(!dragging) return;
+          dragging = false; dragStart = null; origPoints = null;
+          try{ maskCanvas.releasePointerCapture && maskCanvas.releasePointerCapture(ev.pointerId); }catch(e){}
+          if(localWs && localWs.readyState === WebSocket.OPEN){ localWs.send(JSON.stringify({cmd:'mask', mask: maskPoints})); }
+        };
+
+        const drawOverlay = () => {
+          if(!maskCanvas) return;
+          const ctx = maskCanvas.getContext('2d');
+          ctx.clearRect(0,0,maskCanvas.width, maskCanvas.height);
+          if(maskPoints && maskPoints.length){
+            ctx.fillStyle = 'rgba(255,0,0,0.25)';
+            ctx.strokeStyle = 'red'; ctx.lineWidth = 2; ctx.beginPath();
+            maskPoints.forEach((p,i)=>{ const px = (p.x<=1? p.x*maskCanvas.width: p.x); const py = (p.y<=1? p.y*maskCanvas.height: p.y); if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py); });
+            ctx.closePath(); ctx.fill(); ctx.stroke();
+            const markerRadius = Math.max(4, Math.round(Math.min(maskCanvas.width, maskCanvas.height) * 0.01));
+            maskPoints.forEach((p,i)=>{ const px = (p.x<=1? p.x*maskCanvas.width: p.x); const py = (p.y<=1? p.y*maskCanvas.height: p.y); ctx.beginPath(); ctx.fillStyle='white'; ctx.arc(px,py,markerRadius+2,0,Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.fillStyle='green'; ctx.arc(px,py,markerRadius,0,Math.PI*2); ctx.fill(); });
+          }
+        };
+
+        const maskCanvasClick = (ev) => {
+          if(!maskMode || !maskCanvas) return;
+          const rect = maskCanvas.getBoundingClientRect();
+          const cx_display = ev.clientX - rect.left;
+          const cy_display = ev.clientY - rect.top;
+          const scaleX = maskCanvas.width / rect.width;
+          const scaleY = maskCanvas.height / rect.height;
+          const cx = cx_display * scaleX;
+          const cy = cy_display * scaleY;
+          const nx = cx / maskCanvas.width; const ny = cy / maskCanvas.height;
+          if(maskPoints.length >= 3){
+            const first = maskPoints[0];
+            const first_display_x = first.x * rect.width;
+            const first_display_y = first.y * rect.height;
+            const dx = cx_display - first_display_x; const dy = cy_display - first_display_y;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            const CLOSE_PX = Math.max(8, Math.min(20, Math.round(Math.min(rect.width, rect.height) * 0.02)));
+            if(dist <= CLOSE_PX){ maskMode = false; if(maskCanvas) maskCanvas.removeEventListener('click', maskCanvasClick); panel.querySelector('.finishMaskBtn').style.display = 'none'; panel.querySelector('.drawMaskBtn').style.display = ''; drawOverlay(); return; }
+          }
+          maskPoints.push({x: nx, y: ny}); drawOverlay();
+        };
+
+        // Wire mask buttons at panel level (available for file preview and local camera)
+        const drawBtn = panel.querySelector('.drawMaskBtn');
+        const finishBtn = panel.querySelector('.finishMaskBtn');
+        const clearBtn = panel.querySelector('.clearMaskBtn');
+
+        drawBtn.addEventListener('click', () => {
+          maskMode = true; ensureMaskCanvas(); resizeMaskCanvas(); maskCanvas.addEventListener('click', maskCanvasClick); maskCanvas.addEventListener('pointerdown', onPointerDown); maskCanvas.addEventListener('pointermove', onPointerMove); maskCanvas.addEventListener('pointerup', onPointerUp); maskCanvas.addEventListener('pointercancel', onPointerUp); drawBtn.style.display = 'none'; finishBtn.style.display = '';
+        });
+
+        finishBtn.addEventListener('click', () => {
+          maskMode = false; if(maskCanvas) maskCanvas.removeEventListener('click', maskCanvasClick); finishBtn.style.display = 'none'; if(maskCanvas){ maskCanvas.removeEventListener('pointerdown', onPointerDown); maskCanvas.removeEventListener('pointermove', onPointerMove); maskCanvas.removeEventListener('pointerup', onPointerUp); maskCanvas.removeEventListener('pointercancel', onPointerUp); } drawBtn.style.display = '';
+        });
+
+        clearBtn.addEventListener('click', () => { maskPoints = []; drawOverlay(); if(!panel.querySelector('.cameraSelect').value){ if(panel.querySelector('.fileControls')) panel.querySelector('.fileControls').style.display = ''; if(panel.querySelector('.resultVideo')) panel.querySelector('.resultVideo').style.display = ''; } });
+
+        // When a file is selected, show it in the preview area so user can mask it
+        fileInput.addEventListener('change', (ev) => {
+          const file = fileInput.files[0];
+          if(!file) return;
+          // create preview video if not exists
+          const previewWrap = panel.querySelector('.localPreviewWrap');
+          previewWrap.innerHTML = '';
+          previewVideo = document.createElement('video');
+          previewVideo.autoplay = false; previewVideo.muted = true; previewVideo.controls = true; previewVideo.playsInline = true; previewVideo.style.maxWidth = '100%';
+          previewWrap.appendChild(previewVideo);
+          // object URL
+          try{ const url = URL.createObjectURL(file); previewVideo.src = url; } catch(e){ console.error('preview URL failed', e); }
+          // hide result video while editing/masking
+          if(panel.querySelector('.resultVideo')) panel.querySelector('.resultVideo').style.display = 'none';
+          // ensure mask canvas overlays the preview
+          ensureMaskCanvas();
+        });
 
         // toggle file controls and result video based on camera selection
         const updateForCameraSelection = () => {

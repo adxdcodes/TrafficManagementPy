@@ -26,6 +26,7 @@ import math
 import os
 import threading
 from typing import Callable, Dict, List, Optional, Tuple, Any
+import base64
 
 try:
     import cv2
@@ -193,8 +194,9 @@ class ModelManager:
         self._probe_backends()
 
     def _probe_backends(self):
-        # Prefer torch+cuda if available
-        if torch is not None and getattr(torch, 'cuda', None) is not None and torch.cuda.is_available():
+        # Prefer Torch+Ultralytics if torch is available (works on CPU or CUDA).
+        # Use GPU if available, otherwise CPU inference will be used by the same backend.
+        if torch is not None:
             try:
                 # lazy import ultralytics
                 from ultralytics import YOLO
@@ -205,6 +207,7 @@ class ModelManager:
                         self.name = 'torch-yolo'
                         # use small model by default; user can pass model path later
                         try:
+                            # let Ultralytics handle device selection (cpu or cuda)
                             self.model = YOLO('yolov8n.pt')
                         except Exception:
                             self.model = None
@@ -216,12 +219,40 @@ class ModelManager:
                         try:
                             results = self.model(frame, imgsz=640)[0]
                             dets = []
-                            boxes = results.boxes
-                            for box in boxes:
-                                xyxy = box.xyxy.cpu().numpy()[0] if hasattr(box.xyxy, 'cpu') else box.xyxy.numpy()[0]
-                                conf = float(box.conf[0]) if hasattr(box, 'conf') else float(box.conf)
-                                cls = int(box.cls[0]) if hasattr(box, 'cls') else int(box.cls)
-                                dets.append({'class_id': cls, 'class_name': str(cls), 'conf': conf, 'bbox': (int(xyxy[0]), int(xyxy[1]), int(xyxy[2]), int(xyxy[3]))})
+                            # results.boxes may be a Boxes object with xyxy, conf, cls
+                            for box in getattr(results, 'boxes', []):
+                                try:
+                                    # support both tensor and numpy representations
+                                    xyxy = box.xyxy.cpu().numpy() if hasattr(box.xyxy, 'cpu') else box.xyxy.numpy()
+                                    if xyxy.shape[0] > 0:
+                                        x1, y1, x2, y2 = map(int, xyxy[0].tolist())
+                                    else:
+                                        continue
+                                except Exception:
+                                    # fallback if xyxy is a plain list
+                                    vals = getattr(box, 'xyxy', None)
+                                    if vals is None:
+                                        continue
+                                    x1, y1, x2, y2 = map(int, vals[0])
+                                # conf and cls
+                                try:
+                                    conf = float(box.conf[0]) if hasattr(box, 'conf') else float(getattr(box, 'conf', 0.0))
+                                except Exception:
+                                    conf = float(getattr(box, 'conf', 0.0))
+                                try:
+                                    cls = int(box.cls[0]) if hasattr(box, 'cls') else int(getattr(box, 'cls', 0))
+                                except Exception:
+                                    cls = int(getattr(box, 'cls', 0))
+                                # class name resolution: try results.names if present
+                                cls_name = None
+                                if hasattr(results, 'names') and results.names is not None:
+                                    try:
+                                        cls_name = results.names[cls]
+                                    except Exception:
+                                        cls_name = str(cls)
+                                else:
+                                    cls_name = str(cls)
+                                dets.append({'class_id': cls, 'class_name': cls_name, 'conf': conf, 'bbox': (x1, y1, x2, y2)})
                             return dets
                         except Exception:
                             return []
@@ -291,7 +322,8 @@ class YOLOV8Model:
                 progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
                 mask: Optional[List[Dict[str, float]]] = None,
                 target_fps: float = 5.0,
-                emit_interval_ms: int = 500) -> Dict[str, Any]:
+                emit_interval_ms: int = 500,
+                preview: bool = False) -> Dict[str, Any]:
         """Process a video file.
 
         - input_path: path to input video
@@ -336,6 +368,13 @@ class YOLOV8Model:
 
         # we will store per-frame JSON entries in a list (could be large for long videos)
         per_frame = []
+        window_name = 'processing'
+        if preview and cv2 is not None:
+            try:
+                cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+            except Exception:
+                # ignore if window cannot be created (headless)
+                preview = False
 
         try:
             while True:
@@ -367,38 +406,80 @@ class YOLOV8Model:
                         vehicle_dets.append((bbox, cls_name, d.get('conf', 0.0)))
 
                 rects = []
+                meta_list = []
                 for bbox, cls_name, conf in vehicle_dets:
                     if bbox is None:
                         continue
                     x1, y1, x2, y2 = bbox
-                    rects.append((int(x1), int(y1), int(x2), int(y2)))
+                    rect = (int(x1), int(y1), int(x2), int(y2))
+                    rects.append(rect)
+                    meta_list.append({'class_name': cls_name, 'conf': conf, 'bbox': rect})
 
                 tracked = tracker.update(rects)  # map id -> rect
 
-                # draw overlays and compute counts entering mask
+                # draw overlays and compute counts
                 current_counts_update: Dict[str, int] = {}
                 # ensure mask is in pixel coords when used
                 for oid, rect in tracked.items():
                     x1, y1, x2, y2 = rect
                     cx = int((x1 + x2) / 2)
                     cy = int((y1 + y2) / 2)
-                    # draw box + id
-                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
-                    cv2.putText(frame, f'ID:{oid}', (x1, y1 - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 0), 2)
+                    # find meta for this rect (match by equality)
+                    meta = None
+                    try:
+                        idx = rects.index(rect)
+                        meta = meta_list[idx]
+                    except Exception:
+                        meta = None
 
-                    # counting: if mask exists and centroid inside, register
+                    # draw box + id + class/conf
+                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
+                    label = f'ID:{oid}'
+                    if meta is not None:
+                        label = f"{meta.get('class_name','')[:12]} {meta.get('conf',0):.2f} ID:{oid}"
+                    cv2.putText(frame, label, (x1, max(12, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 0), 2)
+
+                    # counting: always register the observed object by class
+                    if meta is not None:
+                        cls_n = meta.get('class_name', 'unknown')
+                        counts_by_class.setdefault(cls_n, set()).add(oid)
+                    # and optionally track inside-mask counts separately
                     if mask and point_in_poly(cx, cy, mask, frame_w, frame_h):
-                        # increment set for generic 'vehicles'
-                        counts_by_class.setdefault('vehicles', set()).add(oid)
+                        counts_by_class.setdefault('vehicles_in_mask', set()).add(oid)
 
                 # write annotated frame
                 writer.write(frame)
+
+                # optionally show a live preview window (useful for local debugging)
+                if preview and cv2 is not None:
+                    try:
+                        cv2.imshow(window_name, frame)
+                        # allow user to press 'q' to abort
+                        if cv2.waitKey(1) & 0xFF == ord('q'):
+                            # user requested abort
+                            if progress_cb:
+                                try:
+                                    progress_cb({'event': 'aborted', 'reason': 'user'})
+                                except Exception:
+                                    pass
+                            break
+                    except Exception:
+                        # if UI call fails (e.g., headless), disable preview
+                        preview = False
 
                 # per-frame JSON entry
                 per_frame.append({
                     'frame_index': frame_idx,
                     'timestamp': (frame_idx / in_fps),
-                    'tracked': [{ 'id': oid, 'bbox': tracked[oid] } for oid in tracked.keys()]
+                    'tracked': [
+                        {
+                            'id': oid,
+                            'bbox': tracked[oid],
+                            'class': (meta_list[rects.index(tracked[oid])]['class_name'] if tracked[oid] in rects else None),
+                            'conf': (meta_list[rects.index(tracked[oid])]['conf'] if tracked[oid] in rects else None),
+                        }
+                        for oid in tracked.keys()
+                    ]
                 })
 
                 processed_frames += 1
@@ -410,13 +491,31 @@ class YOLOV8Model:
                     counts_snapshot = {k: len(v) for k, v in counts_by_class.items()}
                     if progress_cb:
                         try:
-                            progress_cb({
+                            # create a small JPEG preview to send to frontends if desired
+                            frame_b64 = None
+                            try:
+                                # downscale to a reasonable preview width to save bandwidth
+                                preview_w = min(480, frame_w)
+                                scale = preview_w / float(frame_w) if frame_w > 0 else 1.0
+                                preview_h = int(frame_h * scale)
+                                small = cv2.resize(frame, (preview_w, preview_h)) if scale < 1.0 else frame
+                                ok, buf = cv2.imencode('.jpg', small, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+                                if ok:
+                                    frame_b64 = base64.b64encode(buf.tobytes()).decode('ascii')
+                            except Exception:
+                                frame_b64 = None
+
+                            event_payload = {
                                 'event': 'counts',
                                 'counts': counts_snapshot,
                                 'processed_frames': processed_frames,
                                 'frame_index': frame_idx,
                                 'elapsed_seconds': round(now - start_time, 2)
-                            })
+                            }
+                            if frame_b64:
+                                event_payload['frame_b64'] = frame_b64
+
+                            progress_cb(event_payload)
                         except Exception:
                             pass
 
@@ -435,7 +534,12 @@ class YOLOV8Model:
                     progress_cb({'event': 'finished', 'result': result})
                 except Exception:
                     pass
-
+            # destroy preview window if used
+            if preview and cv2 is not None:
+                try:
+                    cv2.destroyWindow(window_name)
+                except Exception:
+                    pass
             return result
 
         finally:
