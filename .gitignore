@@ -94,6 +94,8 @@ results/
 media/results/
 media/outputs/
 *.mp4
+results/
+*.mp4
 *.avi
 annotated_*.mp4
 results/**/*.mp4
