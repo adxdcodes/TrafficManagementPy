@@ -9,6 +9,8 @@ from .tasks import process_video_task, camera_stream_task
 from rest_framework import generics
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
+from celery.result import AsyncResult
+from tm_project.celery import app as celery_app
 
 
 @method_decorator(csrf_exempt, name='dispatch')
@@ -109,3 +111,22 @@ class AssignCameraToStreamView(APIView):
 
         serializer = VideoJobSerializer(job)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+@method_decorator(csrf_exempt, name='dispatch')
+class CancelJobView(APIView):
+    """Cancel/terminate a running job."""
+    def post(self, request, pk, format=None):
+        job = get_object_or_404(VideoJob, pk=pk)
+        
+        # Try to revoke the Celery task if it has a task_id
+        if hasattr(job, 'task_id') and job.task_id:
+            celery_app.control.revoke(job.task_id, terminate=True, signal='SIGTERM')
+        
+        # Update job status
+        job.status = 'cancelled'
+        job.logs += '\n[CANCELLED] Job cancelled by user.\n'
+        job.save()
+        
+        serializer = VideoJobSerializer(job)
+        return Response(serializer.data, status=status.HTTP_200_OK)

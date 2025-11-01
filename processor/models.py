@@ -8,6 +8,7 @@ class VideoJob(models.Model):
         ('running', 'Running'),
         ('success', 'Success'),
         ('failed', 'Failed'),
+        ('cancelled', 'Cancelled'),
     ]
 
     uploaded_file = models.FileField(upload_to='uploads/')
@@ -22,6 +23,10 @@ class VideoJob(models.Model):
     allow_cpu_fallback = models.BooleanField(default=True)
     # desired processing FPS (sampling rate) - frontend may set this per job
     target_fps = models.FloatField(default=5.0)
+    # frame interval: process every N frames (1 = every frame, 30 = every 30th frame)
+    frame_interval = models.IntegerField(default=1)
+    # celery task ID for cancellation
+    task_id = models.CharField(max_length=255, null=True, blank=True)
     logs = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(default=timezone.now)
     started_at = models.DateTimeField(null=True, blank=True)

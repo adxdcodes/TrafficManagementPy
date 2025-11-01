@@ -1,5 +1,5 @@
 import os
-from channels.generic.websocket import AsyncWebsocketConsumer
+from channels.generic.websocket import AsyncWebsocketConsumer, AsyncJsonWebsocketConsumer
 import json
 from django.conf import settings
 from asgiref.sync import sync_to_async
@@ -9,7 +9,7 @@ from channels.db import database_sync_to_async
 
 
 
-class StreamConsumer(AsyncWebsocketConsumer):
+class StreamConsumer(AsyncJsonWebsocketConsumer):
     async def connect(self):
         self.stream_id = self.scope['url_route']['kwargs']['stream_id']
         await self.accept()
@@ -96,7 +96,7 @@ class StreamConsumer(AsyncWebsocketConsumer):
         await self.send(json.dumps(event))
 
 
-class JobConsumer(AsyncWebsocketConsumer):
+class JobConsumer(AsyncJsonWebsocketConsumer):
     async def connect(self):
         self.job_id = self.scope['url_route']['kwargs']['job_id']
         self.group_name = f'job_{self.job_id}'

@@ -85,6 +85,8 @@ def process_video_task(self, job_id):
     except VideoJob.DoesNotExist:
         return {'error': 'job not found'}
 
+    # Store task ID for cancellation
+    job.task_id = self.request.id
     job.status = 'running'
     job.started_at = None
     job.progress = 0
@@ -210,17 +212,22 @@ def process_video_task(self, job_id):
         input_to_process = input_path
 
     # call model.process; pass mask, desired fps and whether to use gpu
+    results_dir = os.path.join(settings.MEDIA_ROOT, 'results')
+    os.makedirs(results_dir, exist_ok=True)
+    output_path = os.path.join(results_dir, f'job_{job.id}.mp4')
+    
     try:
         result = model.process(input_to_process,
-                               settings.MEDIA_ROOT + f'/results/job_{job.id}.mp4',
+                               output_path,
                                use_gpu=use_gpu,
                                progress_cb=on_progress,
                                mask=job.mask_json,
                                target_fps=getattr(job, 'target_fps', 5.0),
+                               frame_interval=getattr(job, 'frame_interval', 1),
                                emit_interval_ms=500)
     except TypeError:
         # fallback for older stub signature
-        result = model.process(input_to_process, settings.MEDIA_ROOT + f'/results/job_{job.id}.mp4', on_progress=on_progress)
+        result = model.process(input_to_process, output_path, on_progress=on_progress)
 
     # attach result file if exists
     output_path = result.get('result_file') or result.get('output_video')
@@ -308,7 +315,11 @@ def camera_stream_task(self, job_id, camera_url):
     else:
         target_to_process = target_path
 
-    result = model.process(target_to_process, os.path.join(settings.MEDIA_ROOT, 'results', f'camera_result_{job.id}.mp4'), on_progress=on_progress)
+    results_dir = os.path.join(settings.MEDIA_ROOT, 'results')
+    os.makedirs(results_dir, exist_ok=True)
+    camera_output_path = os.path.join(results_dir, f'camera_result_{job.id}.mp4')
+    
+    result = model.process(target_to_process, camera_output_path, on_progress=on_progress)
 
     if os.path.exists(result.get('output_video')):
         with open(result.get('output_video'), 'rb') as f:

@@ -1,0 +1,1305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Traffic Management System - 4 Channel Monitor</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --primary-color: #2563eb;
+            --primary-hover: #1d4ed8;
+            --success-color: #10b981;
+            --danger-color: #ef4444;
+            --warning-color: #f59e0b;
+            --bg-color: #f8fafc;
+            --card-bg: #ffffff;
+            --text-primary: #1e293b;
+            --text-secondary: #64748b;
+            --border-color: #e2e8f0;
+            --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1);
+            --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1);
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: var(--bg-color);
+            color: var(--text-primary);
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        header {
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: 12px;
+            margin-bottom: 24px;
+            box-shadow: var(--shadow);
+        }
+
+        h1 {
+            font-size: 28px;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+        }
+
+        .subtitle {
+            color: var(--text-secondary);
+            font-size: 14px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(600px, 1fr));
+            gap: 24px;
+        }
+
+        .channel {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: var(--shadow);
+            transition: box-shadow 0.3s ease;
+        }
+
+        .channel:hover {
+            box-shadow: var(--shadow-lg);
+        }
+
+        .channel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 16px;
+            border-bottom: 2px solid var(--border-color);
+        }
+
+        .channel-title {
+            font-size: 20px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .status-badge {
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 500;
+            background: var(--border-color);
+            color: var(--text-secondary);
+        }
+
+        .status-badge.active {
+            background: #dcfce7;
+            color: #16a34a;
+        }
+
+        .input-source-tabs {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+            background: var(--bg-color);
+            padding: 4px;
+            border-radius: 8px;
+        }
+
+        .tab-button {
+            flex: 1;
+            padding: 10px 16px;
+            background: transparent;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            transition: all 0.2s ease;
+        }
+
+        .tab-button.active {
+            background: var(--card-bg);
+            color: var(--primary-color);
+            box-shadow: var(--shadow);
+        }
+
+        .tab-button:hover:not(.active) {
+            color: var(--text-primary);
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        label {
+            display: block;
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+        }
+
+        select, input[type="file"] {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            font-size: 14px;
+            background: var(--card-bg);
+            color: var(--text-primary);
+            transition: border-color 0.2s ease;
+        }
+
+        select:focus, input[type="file"]:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+        }
+
+        .input-group-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1.5fr;
+            gap: 12px;
+            align-items: end;
+            margin-bottom: 16px;
+            padding: 16px;
+            background: var(--bg-color);
+            border-radius: 8px;
+        }
+
+        .input-field {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .input-field label {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .input-field input[type="number"] {
+            padding: 10px 12px;
+            border: 2px solid var(--border-color);
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--text-primary);
+            background: white;
+            transition: all 0.2s;
+        }
+
+        .input-field input[type="number"]:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+        }
+
+        .fps-display {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 10px 16px;
+            background: linear-gradient(135deg, var(--primary-color), var(--primary-hover));
+            border-radius: 8px;
+            color: white;
+            gap: 4px;
+        }
+
+        .fps-label {
+            font-size: 11px;
+            font-weight: 500;
+            opacity: 0.9;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .fps-result {
+            font-size: 20px;
+            font-weight: 700;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+        }
+
+        .slider-group {
+            margin-bottom: 16px;
+        }
+
+        .slider-label {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .slider-value {
+            font-weight: 600;
+            color: var(--primary-color);
+        }
+
+        input[type="range"] {
+            width: 100%;
+            height: 6px;
+            border-radius: 3px;
+            background: var(--border-color);
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: var(--primary-color);
+            cursor: pointer;
+            box-shadow: var(--shadow);
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: var(--primary-color);
+            cursor: pointer;
+            border: none;
+            box-shadow: var(--shadow);
+        }
+
+        .checkbox-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+
+        .checkbox-group input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+        }
+
+        .checkbox-group label {
+            margin: 0;
+            cursor: pointer;
+            font-weight: 400;
+        }
+
+        .button-group {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn-primary {
+            background: var(--primary-color);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: var(--primary-hover);
+        }
+
+        .btn-success {
+            background: var(--success-color);
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: #059669;
+        }
+
+        .btn-danger {
+            background: var(--danger-color);
+            color: white;
+        }
+
+        .btn-danger:hover {
+            background: #dc2626;
+        }
+
+        .btn-secondary {
+            background: var(--bg-color);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+        }
+
+        .btn-secondary:hover {
+            background: var(--border-color);
+        }
+
+        .btn-small {
+            padding: 6px 12px;
+            font-size: 12px;
+        }
+
+        .preview-area {
+            margin-top: 20px;
+            position: relative;
+            min-height: 200px;
+            background: #000;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        .preview-area video,
+        .preview-area img {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        .preview-placeholder {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 200px;
+            color: var(--text-secondary);
+            font-size: 14px;
+        }
+
+        .status-message {
+            margin-top: 12px;
+            padding: 12px;
+            border-radius: 6px;
+            font-size: 13px;
+            background: var(--bg-color);
+            color: var(--text-secondary);
+        }
+
+        .status-message.success {
+            background: #dcfce7;
+            color: #16a34a;
+        }
+
+        .status-message.error {
+            background: #fee2e2;
+            color: #dc2626;
+        }
+
+        .vehicle-count-display {
+            margin-top: 16px;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 12px;
+            text-align: center;
+        }
+
+        .vehicle-count-display .count-label {
+            display: block;
+            font-size: 14px;
+            color: rgba(255, 255, 255, 0.9);
+            margin-bottom: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .vehicle-count-display .count-value {
+            display: block;
+            font-size: 56px;
+            font-weight: 800;
+            color: #ffffff;
+            text-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+            line-height: 1;
+        }
+
+        .result-json {
+            margin-top: 12px;
+            padding: 12px;
+            background: #1e293b;
+            color: #e2e8f0;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+
+        .controls-section {
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .controls-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 12px;
+        }
+
+        @media (max-width: 1200px) {
+            .grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* Mask canvas overlay */
+        .mask-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 50;
+            pointer-events: auto;
+            cursor: crosshair;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🚦 Traffic Management System</h1>
+            <p class="subtitle">GPU-Accelerated 4-Channel Video Processing with YOLOv8</p>
+        </header>
+
+        <div class="grid" id="channelsGrid">
+            <!-- Channels will be generated by JavaScript -->
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+    <script>
+        // Channel Panel Class - Reusable component for each video channel
+        class ChannelPanel {
+            constructor(channelNumber) {
+                this.channelNumber = channelNumber;
+                this.currentSource = 'upload'; // 'upload' or 'camera'
+                this.maskPoints = [];
+                this.maskMode = false;
+                this.maskCanvas = null;
+                this.localStream = null;
+                this.localWs = null;
+                this.previewVideo = null;
+                this.captureInterval = null;
+                this.isDragging = false;
+                this.dragStartX = null;
+                this.dragStartY = null;
+                this.originalMaskPoints = null;
+                
+                this.createElement();
+                this.attachEventListeners();
+                this.loadCameras();
+            }
+
+            createElement() {
+                const channel = document.createElement('div');
+                channel.className = 'channel';
+                channel.dataset.channel = this.channelNumber;
+                
+                channel.innerHTML = `
+                    <div class="channel-header">
+                        <h2 class="channel-title">Channel ${this.channelNumber}</h2>
+                        <span class="status-badge">Idle</span>
+                    </div>
+
+                    <!-- Input Source Tabs -->
+                    <div class="input-source-tabs">
+                        <button class="tab-button active" data-tab="upload">📁 Video Upload</button>
+                        <button class="tab-button" data-tab="camera">📹 Camera Stream</button>
+                    </div>
+
+                    <!-- Video Upload Tab -->
+                    <div class="tab-content active" data-content="upload">
+                        <div class="form-group">
+                            <label for="file-${this.channelNumber}">Select Video File</label>
+                            <input type="file" id="file-${this.channelNumber}" accept="video/*" />
+                        </div>
+                    </div>
+
+                    <!-- Camera Stream Tab -->
+                    <div class="tab-content" data-content="camera">
+                        <div class="form-group">
+                            <label for="camera-${this.channelNumber}">Select Camera Source</label>
+                            <select id="camera-${this.channelNumber}">
+                                <option value="">Loading cameras...</option>
+                            </select>
+                        </div>
+                        <div class="button-group">
+                            <button class="btn-primary btn-use-camera">Start Server Camera</button>
+                            <button class="btn-success btn-use-local-camera">Use Browser Camera</button>
+                        </div>
+                    </div>
+
+                    <!-- Common Controls -->
+                    <div class="controls-section">
+                        <div class="controls-title">Processing Controls</div>
+                        
+                        <div class="input-group-row">
+                            <div class="input-field">
+                                <label for="frames-${this.channelNumber}">Frames</label>
+                                <input type="number" id="frames-${this.channelNumber}" class="frames-input" min="1" max="300" value="10" />
+                            </div>
+                            <div class="input-field">
+                                <label for="seconds-${this.channelNumber}">Seconds</label>
+                                <input type="number" id="seconds-${this.channelNumber}" class="seconds-input" min="0.1" max="10" step="0.1" value="1" />
+                            </div>
+                            <div class="fps-display">
+                                <span class="fps-label">Processing:</span>
+                                <span class="fps-result">10 FPS</span>
+                            </div>
+                        </div>
+
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="cpu-fallback-${this.channelNumber}" checked />
+                            <label for="cpu-fallback-${this.channelNumber}">Allow CPU Fallback</label>
+                        </div>
+
+                        <div class="button-group">
+                            <button class="btn-primary btn-upload">Upload & Process</button>
+                            <button class="btn-success btn-stream">Stream Frames</button>
+                            <button class="btn-secondary btn-draw-mask">Draw Mask</button>
+                            <button class="btn-secondary btn-finish-mask hidden">Finish Mask</button>
+                            <button class="btn-danger btn-clear-mask btn-small">Clear Mask</button>
+                            <button class="btn-danger btn-stop">Stop Processing</button>
+                        </div>
+                    </div>
+
+                    <!-- Preview Area -->
+                    <div class="preview-area">
+                        <div class="preview-placeholder">No video source selected</div>
+                    </div>
+
+                    <!-- Live Vehicle Count -->
+                    <div class="vehicle-count-display hidden">
+                        <div class="count-label">Vehicles in Zone</div>
+                        <div class="count-value">0</div>
+                    </div>
+
+                    <!-- Status Message -->
+                    <div class="status-message hidden"></div>
+
+                    <!-- Result JSON (hidden by default) -->
+                    <pre class="result-json hidden"></pre>
+                `;
+
+                this.element = channel;
+                return channel;
+            }
+
+            attachEventListeners() {
+                const el = this.element;
+
+                // Tab switching
+                el.querySelectorAll('.tab-button').forEach(btn => {
+                    btn.addEventListener('click', () => this.switchTab(btn.dataset.tab));
+                });
+
+                // FPS calculation from frames and seconds inputs
+                const framesInput = el.querySelector('.frames-input');
+                const secondsInput = el.querySelector('.seconds-input');
+                const fpsResult = el.querySelector('.fps-result');
+
+                const updateFPS = () => {
+                    const frames = parseFloat(framesInput.value) || 10;
+                    const seconds = parseFloat(secondsInput.value) || 1;
+                    const fps = frames / seconds;
+                    fpsResult.textContent = `${fps.toFixed(1)} FPS`;
+                };
+
+                framesInput.addEventListener('input', updateFPS);
+                secondsInput.addEventListener('input', updateFPS);
+
+                // File input
+                const fileInput = el.querySelector(`#file-${this.channelNumber}`);
+                fileInput.addEventListener('change', () => this.handleFileSelect());
+
+                // Buttons
+                el.querySelector('.btn-upload').addEventListener('click', () => this.uploadFile());
+                el.querySelector('.btn-stream').addEventListener('click', () => this.streamFile());
+                el.querySelector('.btn-use-camera').addEventListener('click', () => this.useServerCamera());
+                el.querySelector('.btn-use-local-camera').addEventListener('click', () => this.useLocalCamera());
+                el.querySelector('.btn-draw-mask').addEventListener('click', () => this.startDrawMask());
+                el.querySelector('.btn-finish-mask').addEventListener('click', () => this.finishDrawMask());
+                el.querySelector('.btn-clear-mask').addEventListener('click', () => this.clearMask());
+                el.querySelector('.btn-stop').addEventListener('click', () => this.stopProcessing());
+            }
+
+            switchTab(tabName) {
+                this.currentSource = tabName;
+                const el = this.element;
+
+                // Update tab buttons
+                el.querySelectorAll('.tab-button').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.tab === tabName);
+                });
+
+                // Update tab content
+                el.querySelectorAll('.tab-content').forEach(content => {
+                    content.classList.toggle('active', content.dataset.content === tabName);
+                });
+
+                // Show/hide appropriate buttons
+                const uploadBtn = el.querySelector('.btn-upload');
+                const streamBtn = el.querySelector('.btn-stream');
+                const useCameraBtn = el.querySelector('.btn-use-camera');
+                const useLocalBtn = el.querySelector('.btn-use-local-camera');
+
+                if (tabName === 'upload') {
+                    uploadBtn.classList.remove('hidden');
+                    streamBtn.classList.remove('hidden');
+                } else {
+                    uploadBtn.classList.add('hidden');
+                    streamBtn.classList.add('hidden');
+                }
+            }
+
+            async loadCameras() {
+                try {
+                    const res = await fetch('/api/cameras/');
+                    const cameras = await res.json();
+                    const select = this.element.querySelector(`#camera-${this.channelNumber}`);
+                    
+                    select.innerHTML = '<option value="">-- Select Camera --</option>';
+                    
+                    cameras.forEach(cam => {
+                        const opt = document.createElement('option');
+                        opt.value = cam.id;
+                        opt.textContent = `${cam.name}${cam.enabled ? '' : ' (disabled)'}`;
+                        select.appendChild(opt);
+                    });
+                } catch (err) {
+                    console.error('Failed to load cameras:', err);
+                    this.showStatus('Failed to load cameras', 'error');
+                }
+            }
+
+            handleFileSelect() {
+                const fileInput = this.element.querySelector(`#file-${this.channelNumber}`);
+                const file = fileInput.files[0];
+                if (!file) return;
+
+                const previewArea = this.element.querySelector('.preview-area');
+                previewArea.innerHTML = '';
+                previewArea.style.position = 'relative';
+
+                this.previewVideo = document.createElement('video');
+                this.previewVideo.controls = true;
+                this.previewVideo.muted = true;
+                this.previewVideo.src = URL.createObjectURL(file);
+                this.previewVideo.style.display = 'block';
+                this.previewVideo.style.width = '100%';
+                
+                previewArea.appendChild(this.previewVideo);
+                
+                // Setup mask canvas overlay
+                this.setupMaskCanvas();
+                
+                this.showStatus(`Selected: ${file.name}`, 'success');
+            }
+
+            setupMaskCanvas() {
+                const previewArea = this.element.querySelector('.preview-area');
+                if (!previewArea || !this.previewVideo) return;
+
+                // Remove old canvas if exists
+                if (this.maskCanvas) {
+                    this.maskCanvas.remove();
+                }
+
+                // Create new canvas overlay
+                this.maskCanvas = document.createElement('canvas');
+                this.maskCanvas.className = 'mask-canvas';
+                this.maskCanvas.style.position = 'absolute';
+                this.maskCanvas.style.top = '0';
+                this.maskCanvas.style.left = '0';
+                this.maskCanvas.style.pointerEvents = 'auto';
+                this.maskCanvas.style.cursor = 'crosshair';
+                this.maskCanvas.style.zIndex = '10';
+                
+                previewArea.appendChild(this.maskCanvas);
+
+                // Setup canvas size when video loads
+                this.previewVideo.addEventListener('loadedmetadata', () => {
+                    this.resizeMaskCanvas();
+                });
+
+                // Resize on window resize
+                window.addEventListener('resize', () => this.resizeMaskCanvas());
+
+                // Canvas click handler
+                this.maskCanvas.addEventListener('click', (e) => this.handleCanvasClick(e));
+                
+                // Drag handlers
+                this.maskCanvas.addEventListener('pointerdown', (e) => this.handlePointerDown(e));
+                this.maskCanvas.addEventListener('pointermove', (e) => this.handlePointerMove(e));
+                this.maskCanvas.addEventListener('pointerup', (e) => this.handlePointerUp(e));
+                this.maskCanvas.addEventListener('pointercancel', (e) => this.handlePointerUp(e));
+            }
+
+            resizeMaskCanvas() {
+                if (!this.maskCanvas || !this.previewVideo) return;
+
+                const rect = this.previewVideo.getBoundingClientRect();
+                const displayW = rect.width;
+                const displayH = rect.height;
+
+                // Set canvas CSS size to match video
+                this.maskCanvas.style.width = displayW + 'px';
+                this.maskCanvas.style.height = displayH + 'px';
+
+                // Set canvas internal resolution
+                const intrinsicW = this.previewVideo.videoWidth || displayW;
+                const intrinsicH = this.previewVideo.videoHeight || displayH;
+                this.maskCanvas.width = intrinsicW;
+                this.maskCanvas.height = intrinsicH;
+
+                // Position canvas
+                this.maskCanvas.style.left = (this.previewVideo.offsetLeft || 0) + 'px';
+                this.maskCanvas.style.top = (this.previewVideo.offsetTop || 0) + 'px';
+
+                this.drawMaskOverlay();
+            }
+
+            handleCanvasClick(e) {
+                if (!this.maskMode || !this.maskCanvas) return;
+
+                const rect = this.maskCanvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                // Convert to canvas coordinates
+                const scaleX = this.maskCanvas.width / rect.width;
+                const scaleY = this.maskCanvas.height / rect.height;
+                const canvasX = x * scaleX;
+                const canvasY = y * scaleY;
+
+                // Normalize to 0-1 range
+                const normalizedX = canvasX / this.maskCanvas.width;
+                const normalizedY = canvasY / this.maskCanvas.height;
+
+                // Check if clicking near first point to close polygon
+                if (this.maskPoints.length >= 3) {
+                    const first = this.maskPoints[0];
+                    const firstX = first.x * rect.width;
+                    const firstY = first.y * rect.height;
+                    const dx = x - firstX;
+                    const dy = y - firstY;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance < 15) {
+                        // Close polygon
+                        this.finishDrawMask();
+                        return;
+                    }
+                }
+
+                // Add new point
+                this.maskPoints.push({ x: normalizedX, y: normalizedY });
+                this.drawMaskOverlay();
+                this.showStatus(`Mask points: ${this.maskPoints.length}. Click near first point to close.`, '');
+            }
+
+            handlePointerDown(e) {
+                if (this.maskMode || !this.maskCanvas || this.maskPoints.length < 3) return;
+
+                const rect = this.maskCanvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                const scaleX = this.maskCanvas.width / rect.width;
+                const scaleY = this.maskCanvas.height / rect.height;
+                const canvasX = x * scaleX;
+                const canvasY = y * scaleY;
+
+                // Check if clicking inside polygon
+                if (this.isPointInPolygon(canvasX, canvasY)) {
+                    this.isDragging = true;
+                    this.dragStartX = canvasX;
+                    this.dragStartY = canvasY;
+                    this.originalMaskPoints = this.maskPoints.map(p => ({ ...p }));
+                    this.maskCanvas.setPointerCapture && this.maskCanvas.setPointerCapture(e.pointerId);
+                    this.maskCanvas.style.cursor = 'move';
+                }
+            }
+
+            handlePointerMove(e) {
+                if (!this.isDragging) return;
+
+                const rect = this.maskCanvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                const scaleX = this.maskCanvas.width / rect.width;
+                const scaleY = this.maskCanvas.height / rect.height;
+                const canvasX = x * scaleX;
+                const canvasY = y * scaleY;
+
+                const dx = (canvasX - this.dragStartX) / this.maskCanvas.width;
+                const dy = (canvasY - this.dragStartY) / this.maskCanvas.height;
+
+                // Update all points
+                this.maskPoints = this.originalMaskPoints.map(p => ({
+                    x: Math.max(0, Math.min(1, p.x + dx)),
+                    y: Math.max(0, Math.min(1, p.y + dy))
+                }));
+
+                this.drawMaskOverlay();
+            }
+
+            handlePointerUp(e) {
+                if (!this.isDragging) return;
+
+                this.isDragging = false;
+                this.dragStartX = null;
+                this.dragStartY = null;
+                this.originalMaskPoints = null;
+                this.maskCanvas.style.cursor = 'crosshair';
+                
+                try {
+                    this.maskCanvas.releasePointerCapture && this.maskCanvas.releasePointerCapture(e.pointerId);
+                } catch (err) {}
+            }
+
+            isPointInPolygon(x, y) {
+                if (!this.maskPoints || this.maskPoints.length < 3) return false;
+
+                let inside = false;
+                for (let i = 0, j = this.maskPoints.length - 1; i < this.maskPoints.length; j = i++) {
+                    const xi = this.maskPoints[i].x * this.maskCanvas.width;
+                    const yi = this.maskPoints[i].y * this.maskCanvas.height;
+                    const xj = this.maskPoints[j].x * this.maskCanvas.width;
+                    const yj = this.maskPoints[j].y * this.maskCanvas.height;
+
+                    const intersect = ((yi > y) !== (yj > y)) && 
+                                    (x < (xj - xi) * (y - yi) / (yj - yi + 0.0001) + xi);
+                    if (intersect) inside = !inside;
+                }
+                return inside;
+            }
+
+            drawMaskOverlay() {
+                if (!this.maskCanvas) return;
+
+                const ctx = this.maskCanvas.getContext('2d');
+                ctx.clearRect(0, 0, this.maskCanvas.width, this.maskCanvas.height);
+
+                if (!this.maskPoints || this.maskPoints.length === 0) return;
+
+                // Draw polygon
+                ctx.beginPath();
+                this.maskPoints.forEach((p, i) => {
+                    const x = p.x * this.maskCanvas.width;
+                    const y = p.y * this.maskCanvas.height;
+                    if (i === 0) {
+                        ctx.moveTo(x, y);
+                    } else {
+                        ctx.lineTo(x, y);
+                    }
+                });
+                
+                if (this.maskPoints.length > 2) {
+                    ctx.closePath();
+                }
+
+                // Fill with semi-transparent red
+                ctx.fillStyle = 'rgba(255, 0, 0, 0.25)';
+                ctx.fill();
+
+                // Stroke outline
+                ctx.strokeStyle = '#ef4444';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Draw points
+                const markerRadius = Math.max(4, Math.min(this.maskCanvas.width, this.maskCanvas.height) * 0.01);
+                this.maskPoints.forEach((p, i) => {
+                    const x = p.x * this.maskCanvas.width;
+                    const y = p.y * this.maskCanvas.height;
+
+                    // White outer circle
+                    ctx.beginPath();
+                    ctx.fillStyle = 'white';
+                    ctx.arc(x, y, markerRadius + 2, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Green inner circle
+                    ctx.beginPath();
+                    ctx.fillStyle = '#10b981';
+                    ctx.arc(x, y, markerRadius, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Number label
+                    if (i === 0) {
+                        ctx.fillStyle = 'white';
+                        ctx.font = `bold ${markerRadius * 2}px sans-serif`;
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText('1', x, y);
+                    }
+                });
+            }
+
+            async uploadFile() {
+                const fileInput = this.element.querySelector(`#file-${this.channelNumber}`);
+                const file = fileInput.files[0];
+                
+                if (!file) {
+                    this.showStatus('Please select a file first', 'error');
+                    return;
+                }
+
+                // Calculate FPS from frames and seconds: FPS = frames / seconds
+                const frames = parseFloat(this.element.querySelector('.frames-input').value) || 10;
+                const seconds = parseFloat(this.element.querySelector('.seconds-input').value) || 1;
+                const fps = frames / seconds;
+                
+                const allowCpu = this.element.querySelector(`#cpu-fallback-${this.channelNumber}`).checked;
+                
+                this.showStatus('Uploading and processing...', '');
+                this.updateBadge('Processing');
+
+                try {
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    formData.append('wants_gpu', 'true');
+                    formData.append('allow_cpu_fallback', allowCpu);
+                    formData.append('target_fps', fps.toFixed(2));
+                    formData.append('frame_interval', 1); // Not using frame_interval separately anymore
+                    
+                    if (this.maskPoints.length > 0) {
+                        formData.append('mask', JSON.stringify(this.maskPoints));
+                    }
+
+                    const res = await fetch('/api/videos/', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    const data = await res.json();
+                    this.showStatus(`Job created: ${data.id}`, 'success');
+                    this.subscribeToJob(data.id);
+                } catch (err) {
+                    this.showStatus(`Error: ${err.message}`, 'error');
+                    this.updateBadge('Error');
+                }
+            }
+
+            async streamFile() {
+                this.showStatus('Streaming functionality - to be implemented', 'success');
+            }
+
+            async useServerCamera() {
+                const select = this.element.querySelector(`#camera-${this.channelNumber}`);
+                const cameraId = select.value;
+
+                if (!cameraId) {
+                    this.showStatus('Please select a camera', 'error');
+                    return;
+                }
+
+                // Calculate FPS from frames and seconds
+                const frames = parseFloat(this.element.querySelector('.frames-input').value) || 10;
+                const seconds = parseFloat(this.element.querySelector('.seconds-input').value) || 1;
+                const fps = frames / seconds;
+                
+                const allowCpu = this.element.querySelector(`#cpu-fallback-${this.channelNumber}`).checked;
+
+                this.showStatus('Starting camera stream...', '');
+                this.updateBadge('Streaming');
+
+                try {
+                    const payload = {
+                        camera_id: cameraId,
+                        panel_id: this.channelNumber,
+                        target_fps: parseFloat(fps.toFixed(2)),
+                        frame_interval: 1,
+                        allow_cpu_fallback: allowCpu
+                    };
+
+                    if (this.maskPoints.length > 0) {
+                        payload.mask = JSON.stringify(this.maskPoints);
+                    }
+
+                    const res = await fetch('/api/streams/assign/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    const data = await res.json();
+                    
+                    if (res.ok) {
+                        this.showStatus(`Camera job created: ${data.id}`, 'success');
+                        this.subscribeToJob(data.id);
+                    } else {
+                        this.showStatus(`Error: ${data.detail || JSON.stringify(data)}`, 'error');
+                        this.updateBadge('Error');
+                    }
+                } catch (err) {
+                    this.showStatus(`Error: ${err.message}`, 'error');
+                    this.updateBadge('Error');
+                }
+            }
+
+            async useLocalCamera() {
+                this.showStatus('Local camera - to be implemented', 'success');
+            }
+
+            subscribeToJob(jobId) {
+                this.currentJobId = jobId; // Track current job for cancellation
+                
+                const wsProtocol = location.protocol === 'https:' ? 'wss://' : 'ws://';
+                this.ws = new WebSocket(`${wsProtocol}${location.host}/ws/jobs/${jobId}/`);
+
+                this.ws.onopen = () => {
+                    this.showStatus(`Connected to job ${jobId}`, 'success');
+                    // Show vehicle count display
+                    const countDisplay = this.element.querySelector('.vehicle-count-display');
+                    countDisplay.classList.remove('hidden');
+                };
+
+                this.ws.onmessage = (ev) => {
+                    try {
+                        const data = JSON.parse(ev.data);
+                        
+                        if (data.event === 'progress') {
+                            this.showStatus(`Progress: ${data.progress}%`, '');
+                            this.updateBadge('Processing');
+                        } else if (data.event === 'finished') {
+                            this.showStatus('Processing complete!', 'success');
+                            this.updateBadge('Complete');
+                            
+                            // Update final counts
+                            if (data.result && data.result.metadata && data.result.metadata.counts) {
+                                this.updateVehicleCounts(data.result.metadata.counts);
+                            }
+
+                            if (data.result.result_file_url) {
+                                this.showResultVideo(data.result.result_file_url);
+                            }
+                        } else if (data.event === 'preview') {
+                            if (data.frame_b64) {
+                                this.showPreviewFrame(data.frame_b64);
+                            }
+                            // Update live vehicle counts every 2 seconds (via counts data)
+                            if (data.counts) {
+                                this.updateVehicleCounts(data.counts);
+                            }
+                        } else if (data.event === 'started') {
+                            this.showStatus('Processing started', 'success');
+                            this.updateBadge('Processing');
+                        }
+                    } catch (err) {
+                        this.showStatus(ev.data, '');
+                    }
+                };
+
+                this.ws.onclose = () => {
+                    this.showStatus('Connection closed', '');
+                    this.currentJobId = null;
+                };
+            }
+
+            updateVehicleCounts(counts) {
+                // Only show vehicles currently in the masked zone
+                const countValueEl = this.element.querySelector('.vehicle-count-display .count-value');
+                
+                // Get the count for vehicles inside mask area
+                const vehiclesInMask = counts.vehicles_in_mask || 0;
+                
+                // Animate the count update
+                this.animateCount(countValueEl, vehiclesInMask);
+            }
+
+            animateCount(element, targetValue) {
+                const currentValue = parseInt(element.textContent) || 0;
+                const diff = targetValue - currentValue;
+                
+                if (diff === 0) return;
+                
+                const duration = 500; // ms
+                const steps = 20;
+                const stepValue = diff / steps;
+                const stepDuration = duration / steps;
+                
+                let currentStep = 0;
+                const interval = setInterval(() => {
+                    currentStep++;
+                    if (currentStep >= steps) {
+                        element.textContent = targetValue;
+                        clearInterval(interval);
+                    } else {
+                        element.textContent = Math.round(currentValue + (stepValue * currentStep));
+                    }
+                }, stepDuration);
+            }
+
+            showPreviewFrame(frameB64) {
+                const previewArea = this.element.querySelector('.preview-area');
+                let img = previewArea.querySelector('img.live-preview');
+                
+                if (!img) {
+                    previewArea.innerHTML = '';
+                    img = document.createElement('img');
+                    img.className = 'live-preview';
+                    previewArea.appendChild(img);
+                }
+                
+                img.src = `data:image/jpeg;base64,${frameB64}`;
+            }
+
+            showResultVideo(url) {
+                const previewArea = this.element.querySelector('.preview-area');
+                previewArea.innerHTML = '';
+                
+                const video = document.createElement('video');
+                video.controls = true;
+                video.src = url;
+                previewArea.appendChild(video);
+            }
+
+            startDrawMask() {
+                if (!this.previewVideo) {
+                    this.showStatus('Please select a video file first', 'error');
+                    return;
+                }
+
+                this.maskMode = true;
+                this.maskPoints = []; // Reset points when starting new mask
+                this.element.querySelector('.btn-draw-mask').classList.add('hidden');
+                this.element.querySelector('.btn-finish-mask').classList.remove('hidden');
+                
+                if (this.maskCanvas) {
+                    this.maskCanvas.style.cursor = 'crosshair';
+                }
+                
+                this.showStatus('Click on video to add mask points. Click near first point to close.', '');
+                this.drawMaskOverlay();
+            }
+
+            finishDrawMask() {
+                if (this.maskPoints.length < 3) {
+                    this.showStatus('Need at least 3 points to create a mask', 'error');
+                    return;
+                }
+
+                this.maskMode = false;
+                this.element.querySelector('.btn-finish-mask').classList.add('hidden');
+                this.element.querySelector('.btn-draw-mask').classList.remove('hidden');
+                
+                if (this.maskCanvas) {
+                    this.maskCanvas.style.cursor = 'default';
+                }
+                
+                this.showStatus(`✓ Mask set with ${this.maskPoints.length} points. You can drag to reposition.`, 'success');
+            }
+
+            clearMask() {
+                this.maskPoints = [];
+                this.drawMaskOverlay();
+                this.showStatus('Mask cleared', 'success');
+                
+                // If in draw mode, exit it
+                if (this.maskMode) {
+                    this.maskMode = false;
+                    this.element.querySelector('.btn-finish-mask').classList.add('hidden');
+                    this.element.querySelector('.btn-draw-mask').classList.remove('hidden');
+                }
+            }
+
+            stopProcessing() {
+                // Close WebSocket if active
+                if (this.ws) {
+                    this.ws.close();
+                    this.ws = null;
+                }
+                
+                // Stop local stream if active
+                if (this.localStream) {
+                    this.localStream.getTracks().forEach(t => t.stop());
+                    this.localStream = null;
+                }
+                if (this.localWs) {
+                    this.localWs.close();
+                    this.localWs = null;
+                }
+                if (this.captureInterval) {
+                    clearInterval(this.captureInterval);
+                    this.captureInterval = null;
+                }
+                
+                // Cancel job if we have a job ID
+                if (this.currentJobId) {
+                    fetch(`/api/videos/${this.currentJobId}/`, {
+                        method: 'DELETE'
+                    }).catch(err => console.error('Failed to cancel job:', err));
+                    this.currentJobId = null;
+                }
+                
+                // Hide vehicle count display
+                const countDisplay = this.element.querySelector('.vehicle-count-display');
+                countDisplay.classList.add('hidden');
+                
+                this.updateBadge('Stopped');
+                this.showStatus('Processing stopped', 'success');
+            }
+
+            showStatus(message, type = '') {
+                const statusEl = this.element.querySelector('.status-message');
+                statusEl.textContent = message;
+                statusEl.classList.remove('hidden', 'success', 'error');
+                if (type) statusEl.classList.add(type);
+            }
+
+            updateBadge(text) {
+                const badge = this.element.querySelector('.status-badge');
+                badge.textContent = text;
+                badge.classList.toggle('active', text === 'Processing' || text === 'Streaming');
+            }
+        }
+
+        // Initialize 4 channels
+        document.addEventListener('DOMContentLoaded', () => {
+            const grid = document.getElementById('channelsGrid');
+            
+            for (let i = 1; i <= 4; i++) {
+                const panel = new ChannelPanel(i);
+                grid.appendChild(panel.element);
+            }
+        });
+    </script>
+</body>
+</html>

@@ -100,9 +100,17 @@ REST_FRAMEWORK = {
     ),
 }
 
-# Celery
+# Celery Configuration
 CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', REDIS_URL)
 CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', REDIS_URL)
+
+# Parallel Processing Settings
+# Use gevent pool for concurrent processing on Windows (alternative to prefork)
+# This allows multiple videos to process simultaneously
+CELERY_WORKER_POOL = 'threads'  # Use threading pool (works on Windows)
+CELERY_WORKER_CONCURRENCY = 4  # Process up to 4 videos at once (matches your 4 channels!)
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1  # Take 1 task at a time per worker
+CELERY_TASK_ACKS_LATE = True  # Only acknowledge task after completion (safer)
 
 # File upload limits (in bytes)
 MAX_UPLOAD_SIZE = int(os.environ.get('MAX_UPLOAD_SIZE', 500 * 1024 * 1024))  # 500MB default

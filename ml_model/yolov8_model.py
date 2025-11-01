@@ -30,8 +30,10 @@ import base64
 
 try:
     import cv2
+    import numpy as np
 except Exception:
     cv2 = None
+    np = None
 
 try:
     import torch
@@ -67,6 +69,47 @@ def point_in_poly(x: float, y: float, poly: List[Dict[str, float]], w: int, h: i
         if intersect:
             inside = not inside
     return inside
+
+
+def apply_polygon_mask(frame, mask_json):
+    """
+    Creates a binary mask from polygon and applies it to frame.
+    Areas outside polygon become black (ignored by detector).
+    
+    Args:
+        frame: BGR numpy array (OpenCV frame)
+        mask_json: List of dicts with normalized 'x' and 'y' coordinates (0.0-1.0)
+    
+    Returns:
+        Masked frame with areas outside polygon blacked out
+    """
+    if not mask_json or cv2 is None or np is None:
+        return frame
+    
+    h, w = frame.shape[:2]
+    
+    # Create empty mask (all black)
+    mask = np.zeros((h, w), dtype=np.uint8)
+    
+    # Convert normalized polygon points to pixel coordinates
+    points = []
+    for p in mask_json:
+        x = int(p.get('x', 0) * w)
+        y = int(p.get('y', 0) * h)
+        points.append([x, y])
+    
+    if len(points) < 3:
+        # Not enough points for a polygon
+        return frame
+    
+    # Fill polygon area with white
+    pts = np.array(points, dtype=np.int32)
+    cv2.fillPoly(mask, [pts], 255)
+    
+    # Apply mask to frame (keep polygon area, black out rest)
+    masked_frame = cv2.bitwise_and(frame, frame, mask=mask)
+    
+    return masked_frame
 
 
 class SimpleCentroidTracker:
@@ -205,19 +248,27 @@ class ModelManager:
                     def __init__(self):
                         super().__init__()
                         self.name = 'torch-yolo'
-                        # use small model by default; user can pass model path later
+                        # Use MEDIUM model for better accuracy (RTX 3070 Ti can handle it easily)
+                        # Model sizes: n(nano), s(small), m(medium), l(large), x(xlarge)
+                        # Medium provides good balance: 76.8% mAP vs 67.3% for nano (+14% accuracy)
                         try:
-                            # let Ultralytics handle device selection (cpu or cuda)
-                            self.model = YOLO('yolov8n.pt')
+                            # Auto-downloads model on first use from Ultralytics
+                            self.model = YOLO('yolov8m.pt')
                         except Exception:
-                            self.model = None
+                            # Fallback to nano if medium not available
+                            try:
+                                self.model = YOLO('yolov8n.pt')
+                            except Exception:
+                                self.model = None
 
                     def detect(self, frame):
                         if self.model is None:
                             return []
                         # Ultralytics allows passing numpy frames directly
+                        # Use 1280px inference for better detection (2x better than 640px)
+                        # RTX 3070 Ti can handle this at good FPS
                         try:
-                            results = self.model(frame, imgsz=640)[0]
+                            results = self.model(frame, imgsz=1280)[0]
                             dets = []
                             # results.boxes may be a Boxes object with xyxy, conf, cls
                             for box in getattr(results, 'boxes', []):
@@ -322,6 +373,7 @@ class YOLOV8Model:
                 progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
                 mask: Optional[List[Dict[str, float]]] = None,
                 target_fps: float = 5.0,
+                frame_interval: int = 1,
                 emit_interval_ms: int = 500,
                 preview: bool = False) -> Dict[str, Any]:
         """Process a video file.
@@ -331,7 +383,8 @@ class YOLOV8Model:
         - use_gpu: request GPU backend
         - progress_cb: callback called with dicts for live updates (counts, frame info)
         - mask: optional normalized polygon points for counting zone
-        - target_fps: processing FPS (sample rate)
+        - target_fps: processing FPS (sample rate based on time)
+        - frame_interval: process every N frames (1=every frame, 30=every 30th frame)
         - emit_interval_ms: how often (ms) to emit live counts to progress_cb
         """
         # Open capture
@@ -355,10 +408,16 @@ class YOLOV8Model:
         writer = cv2.VideoWriter(output_path, fourcc, in_fps, (frame_w, frame_h))
 
         tracker = SimpleCentroidTracker(max_disappeared=15, max_distance=60.0)
-        counts_by_class: Dict[str, set] = {}  # class_name -> set(object_id)
+        # Store CURRENT vehicles in mask (not cumulative history)
+        counts_by_class: Dict[str, set] = {'vehicles_in_mask': set()}
 
-        # sampling step
-        sample_interval = max(1, int(round(in_fps / float(target_fps))))
+        # Dual sampling: use BOTH time-based (target_fps) AND frame-based (frame_interval)
+        # Time-based: sample every N frames based on FPS (e.g., 30 FPS video, target 1 FPS → every 30 frames)
+        time_sample_interval = max(1, int(round(in_fps / float(target_fps))))
+        
+        # Combined: use the LARGER interval (more conservative sampling)
+        # This gives user full control: can skip frames by time OR by frame count
+        sample_interval = max(time_sample_interval, frame_interval)
 
         frame_idx = 0
         processed_frames = 0
@@ -382,13 +441,18 @@ class YOLOV8Model:
                 if not ret:
                     break
                 frame_idx += 1
+                
+                # BLACK OUT non-masked area for OUTPUT VIDEO (visual clarity)
+                if mask:
+                    frame = apply_polygon_mask(frame, mask)
+                
                 # only process every sample_interval frames
                 if (frame_idx - 1) % sample_interval != 0:
-                    # still write original frame (no overlay)
+                    # still write masked frame (black outside mask)
                     writer.write(frame)
                     continue
 
-                # detect
+                # detect on masked frame (already masked above)
                 dets = self.manager.detect(frame)  # list of dicts
 
                 # filter vehicle classes (if class names known). For fallback, keep all.
@@ -405,47 +469,52 @@ class YOLOV8Model:
                         # include other classes too in vehicle_dets for generality
                         vehicle_dets.append((bbox, cls_name, d.get('conf', 0.0)))
 
+                # Filter ONLY vehicles inside mask BEFORE tracking
                 rects = []
                 meta_list = []
                 for bbox, cls_name, conf in vehicle_dets:
                     if bbox is None:
                         continue
                     x1, y1, x2, y2 = bbox
+                    cx = int((x1 + x2) / 2)
+                    cy = int((y1 + y2) / 2)
+                    
+                    # Check if inside mask BEFORE adding to tracking
+                    is_in_mask = True
+                    if mask:
+                        is_in_mask = point_in_poly(cx, cy, mask, frame_w, frame_h)
+                    
+                    # Skip if outside mask - don't even track it
+                    if not is_in_mask:
+                        continue
+                    
                     rect = (int(x1), int(y1), int(x2), int(y2))
                     rects.append(rect)
                     meta_list.append({'class_name': cls_name, 'conf': conf, 'bbox': rect})
 
+                # Now track ONLY vehicles that are inside the mask
                 tracked = tracker.update(rects)  # map id -> rect
 
-                # draw overlays and compute counts
-                current_counts_update: Dict[str, int] = {}
-                # ensure mask is in pixel coords when used
+                # draw overlays and count CURRENT vehicles in this frame
+                current_frame_count = 0
+                
                 for oid, rect in tracked.items():
                     x1, y1, x2, y2 = rect
-                    cx = int((x1 + x2) / 2)
-                    cy = int((y1 + y2) / 2)
-                    # find meta for this rect (match by equality)
-                    meta = None
-                    try:
-                        idx = rects.index(rect)
-                        meta = meta_list[idx]
-                    except Exception:
-                        meta = None
-
-                    # draw box + id + class/conf
+                    # Since we filtered before tracking, ALL tracked vehicles are in mask
+                    current_frame_count += 1
+                    
+                    # draw box and ID
                     cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
-                    label = f'ID:{oid}'
-                    if meta is not None:
-                        label = f"{meta.get('class_name','')[:12]} {meta.get('conf',0):.2f} ID:{oid}"
-                    cv2.putText(frame, label, (x1, max(12, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 0), 2)
+                    label = f"ID{oid}"
+                    cv2.putText(
+                        frame, label,
+                        (x1, max(y1 - 10, 0)),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.6, (0, 255, 0), 2
+                    )
 
-                    # counting: always register the observed object by class
-                    if meta is not None:
-                        cls_n = meta.get('class_name', 'unknown')
-                        counts_by_class.setdefault(cls_n, set()).add(oid)
-                    # and optionally track inside-mask counts separately
-                    if mask and point_in_poly(cx, cy, mask, frame_w, frame_h):
-                        counts_by_class.setdefault('vehicles_in_mask', set()).add(oid)
+                # Set the count for this frame - this is the CURRENT count, not cumulative
+                counts_by_class['vehicles_in_mask'] = {oid for oid in tracked.keys()}
 
                 # write annotated frame
                 writer.write(frame)
@@ -491,15 +560,17 @@ class YOLOV8Model:
                     counts_snapshot = {k: len(v) for k, v in counts_by_class.items()}
                     if progress_cb:
                         try:
-                            # create a small JPEG preview to send to frontends if desired
+                            # create a HD JPEG preview to send to frontends
+                            # Improved: 720px width and 85% JPEG quality for better preview
                             frame_b64 = None
                             try:
-                                # downscale to a reasonable preview width to save bandwidth
-                                preview_w = min(480, frame_w)
+                                # downscale to HD preview width (720p) for good quality/bandwidth balance
+                                preview_w = min(720, frame_w)
                                 scale = preview_w / float(frame_w) if frame_w > 0 else 1.0
                                 preview_h = int(frame_h * scale)
                                 small = cv2.resize(frame, (preview_w, preview_h)) if scale < 1.0 else frame
-                                ok, buf = cv2.imencode('.jpg', small, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+                                # Use 85% JPEG quality for crisp previews (was 70%)
+                                ok, buf = cv2.imencode('.jpg', small, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
                                 if ok:
                                     frame_b64 = base64.b64encode(buf.tobytes()).decode('ascii')
                             except Exception:
