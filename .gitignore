@@ -77,3 +77,23 @@ node_modules/
 *.log
 *.tmp
 *.bak
+
+# ML model weights and derived artifacts
+# avoid committing large model weights and exported runtimes
+*.pt
+*.pth
+*.onnx
+*.tflite
+*.pb
+weights/
+models/
+trained_models/
+
+# Results and outputs (annotated videos, JSON outputs)
+results/
+media/results/
+media/outputs/
+*.mp4
+*.avi
+annotated_*.mp4
+results/**/*.mp4
