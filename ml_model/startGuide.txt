@@ -21,6 +21,9 @@ py manage.py runserver
 .\venv-gpu\Scripts\Activate.ps1
 daphne -b 127.0.0.1 -p 8000 tm_project.asgi:application
 
-# Terminal 2 - Celery  
+# Terminal 2 - Celery (4 parallel workers for simultaneous video processing)
+
+docker start redis-traffic
+
 .\venv-gpu\Scripts\Activate.ps1
-celery -A tm_project worker --loglevel=info --pool=solo
+celery -A tm_project worker --loglevel=info --pool=threads --concurrency=4

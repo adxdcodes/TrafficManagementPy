@@ -518,10 +518,10 @@
                 this.dragStartX = null;
                 this.dragStartY = null;
                 this.originalMaskPoints = null;
+                this.camerasLoaded = false; // Track if cameras have been loaded
                 
                 this.createElement();
                 this.attachEventListeners();
-                this.loadCameras();
             }
 
             createElement() {
@@ -554,12 +554,12 @@
                         <div class="form-group">
                             <label for="camera-${this.channelNumber}">Select Camera Source</label>
                             <select id="camera-${this.channelNumber}">
-                                <option value="">Loading cameras...</option>
+                                <option value="">Click "Request Permission" to load cameras</option>
                             </select>
                         </div>
                         <div class="button-group">
-                            <button class="btn-primary btn-use-camera">Start Server Camera</button>
-                            <button class="btn-success btn-use-local-camera">Use Browser Camera</button>
+                            <button class="btn-primary btn-request-camera-permission">🔓 Request Camera Permission</button>
+                            <button class="btn-success btn-use-local-camera hidden">Use Browser Camera</button>
                         </div>
                     </div>
 
@@ -593,7 +593,7 @@
                             <button class="btn-secondary btn-draw-mask">Draw Mask</button>
                             <button class="btn-secondary btn-finish-mask hidden">Finish Mask</button>
                             <button class="btn-danger btn-clear-mask btn-small">Clear Mask</button>
-                            <button class="btn-danger btn-stop">Stop Processing</button>
+                            <button class="btn-danger btn-stop hidden">Stop Processing</button>
                         </div>
                     </div>
 
@@ -649,7 +649,7 @@
                 // Buttons
                 el.querySelector('.btn-upload').addEventListener('click', () => this.uploadFile());
                 el.querySelector('.btn-stream').addEventListener('click', () => this.streamFile());
-                el.querySelector('.btn-use-camera').addEventListener('click', () => this.useServerCamera());
+                el.querySelector('.btn-request-camera-permission').addEventListener('click', () => this.requestCameraPermission());
                 el.querySelector('.btn-use-local-camera').addEventListener('click', () => this.useLocalCamera());
                 el.querySelector('.btn-draw-mask').addEventListener('click', () => this.startDrawMask());
                 el.querySelector('.btn-finish-mask').addEventListener('click', () => this.finishDrawMask());
@@ -674,35 +674,102 @@
                 // Show/hide appropriate buttons
                 const uploadBtn = el.querySelector('.btn-upload');
                 const streamBtn = el.querySelector('.btn-stream');
-                const useCameraBtn = el.querySelector('.btn-use-camera');
-                const useLocalBtn = el.querySelector('.btn-use-local-camera');
+                const drawMaskBtn = el.querySelector('.btn-draw-mask');
+                const clearMaskBtn = el.querySelector('.btn-clear-mask');
+                const stopBtn = el.querySelector('.btn-stop');
 
                 if (tabName === 'upload') {
+                    // Video upload mode: show upload, stream, mask buttons
                     uploadBtn.classList.remove('hidden');
                     streamBtn.classList.remove('hidden');
+                    streamBtn.textContent = 'Stream Frames';
+                    drawMaskBtn.classList.remove('hidden');
+                    clearMaskBtn.classList.remove('hidden');
+                    stopBtn.classList.add('hidden');
+                } else if (tabName === 'camera') {
+                    // Camera stream mode: show start processing, mask buttons only
+                    uploadBtn.classList.add('hidden');
+                    streamBtn.classList.remove('hidden');
+                    streamBtn.textContent = 'Start Processing';
+                    streamBtn.classList.remove('btn-danger');
+                    streamBtn.classList.add('btn-success');
+                    drawMaskBtn.classList.remove('hidden');
+                    clearMaskBtn.classList.remove('hidden');
+                    stopBtn.classList.add('hidden'); // Hidden until processing starts
                 } else {
                     uploadBtn.classList.add('hidden');
                     streamBtn.classList.add('hidden');
+                    drawMaskBtn.classList.add('hidden');
+                    clearMaskBtn.classList.add('hidden');
+                    stopBtn.classList.add('hidden');
+                }
+            }
+
+            async requestCameraPermission() {
+                const btn = this.element.querySelector('.btn-request-camera-permission');
+                const useCameraBtn = this.element.querySelector('.btn-use-local-camera');
+                
+                btn.disabled = true;
+                btn.textContent = '⏳ Requesting permission...';
+                
+                try {
+                    // Request camera permission
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                    
+                    // Stop the stream immediately (we just needed permission)
+                    stream.getTracks().forEach(track => track.stop());
+                    
+                    // Load cameras into dropdown
+                    await this.loadCameras();
+                    
+                    // Update button states
+                    btn.textContent = '✓ Permission Granted';
+                    btn.classList.remove('btn-primary');
+                    btn.classList.add('btn-secondary');
+                    useCameraBtn.classList.remove('hidden');
+                    
+                    this.showStatus('Camera permission granted! Select a camera and click "Use Browser Camera"', 'success');
+                } catch (err) {
+                    console.error('Camera permission error:', err);
+                    btn.disabled = false;
+                    btn.textContent = '🔓 Request Camera Permission';
+                    
+                    if (err.name === 'NotAllowedError') {
+                        this.showStatus('Camera permission denied. Please allow camera access and try again.', 'error');
+                    } else if (err.name === 'NotFoundError') {
+                        this.showStatus('No camera devices found on this device.', 'error');
+                    } else {
+                        this.showStatus('Failed to access camera: ' + err.message, 'error');
+                    }
                 }
             }
 
             async loadCameras() {
+                const select = this.element.querySelector(`#camera-${this.channelNumber}`);
+                select.innerHTML = '<option value="">-- Select Camera --</option>';
+                
                 try {
-                    const res = await fetch('/api/cameras/');
-                    const cameras = await res.json();
-                    const select = this.element.querySelector(`#camera-${this.channelNumber}`);
+                    // Enumerate all available video devices (permission already granted)
+                    const devices = await navigator.mediaDevices.enumerateDevices();
+                    const videoDevices = devices.filter(device => device.kind === 'videoinput');
                     
-                    select.innerHTML = '<option value="">-- Select Camera --</option>';
+                    if (videoDevices.length === 0) {
+                        throw new Error('No cameras found');
+                    }
                     
-                    cameras.forEach(cam => {
+                    // Add each camera to the dropdown
+                    videoDevices.forEach((device, index) => {
                         const opt = document.createElement('option');
-                        opt.value = cam.id;
-                        opt.textContent = `${cam.name}${cam.enabled ? '' : ' (disabled)'}`;
+                        opt.value = device.deviceId;
+                        // Use device label if available, otherwise use a generic name
+                        opt.textContent = device.label || `Camera ${index + 1}`;
                         select.appendChild(opt);
                     });
+                    
+                    return videoDevices.length;
                 } catch (err) {
-                    console.error('Failed to load cameras:', err);
-                    this.showStatus('Failed to load cameras', 'error');
+                    console.error('Failed to enumerate cameras:', err);
+                    throw err;
                 }
             }
 
@@ -716,16 +783,20 @@
                 previewArea.style.position = 'relative';
 
                 this.previewVideo = document.createElement('video');
-                this.previewVideo.controls = true;
+                this.previewVideo.controls = false; // Remove playback controls
                 this.previewVideo.muted = true;
                 this.previewVideo.src = URL.createObjectURL(file);
                 this.previewVideo.style.display = 'block';
                 this.previewVideo.style.width = '100%';
+                this.previewVideo.style.cursor = 'default';
                 
                 previewArea.appendChild(this.previewVideo);
                 
-                // Setup mask canvas overlay
-                this.setupMaskCanvas();
+                // Load video metadata before setting up mask
+                this.previewVideo.addEventListener('loadedmetadata', () => {
+                    // Setup mask canvas overlay after video is loaded
+                    this.setupMaskCanvas();
+                });
                 
                 this.showStatus(`Selected: ${file.name}`, 'success');
             }
@@ -751,13 +822,14 @@
                 
                 previewArea.appendChild(this.maskCanvas);
 
-                // Setup canvas size when video loads
-                this.previewVideo.addEventListener('loadedmetadata', () => {
-                    this.resizeMaskCanvas();
-                });
-
-                // Resize on window resize
-                window.addEventListener('resize', () => this.resizeMaskCanvas());
+                // Initial resize
+                this.resizeMaskCanvas();
+                
+                // Add resize listener if not already added
+                if (!this.resizeListener) {
+                    this.resizeListener = () => this.resizeMaskCanvas();
+                    window.addEventListener('resize', this.resizeListener);
+                }
 
                 // Canvas click handler
                 this.maskCanvas.addEventListener('click', (e) => this.handleCanvasClick(e));
@@ -1018,7 +1090,225 @@
             }
 
             async streamFile() {
-                this.showStatus('Streaming functionality - to be implemented', 'success');
+                // Check if we're on camera tab (live camera feed)
+                if (this.currentSource === 'camera') {
+                    await this.startCameraProcessing();
+                } else {
+                    // Video file streaming (existing functionality)
+                    this.showStatus('Video file streaming - to be implemented', 'success');
+                }
+            }
+
+            async startCameraProcessing() {
+                // Verify camera is active
+                if (!this.previewVideo || !this.previewVideo.srcObject) {
+                    this.showStatus('Please start the camera first', 'error');
+                    return;
+                }
+
+                // Calculate FPS from frames and seconds
+                const frames = parseFloat(this.element.querySelector('.frames-input').value) || 10;
+                const seconds = parseFloat(this.element.querySelector('.seconds-input').value) || 1;
+                const targetFps = frames / seconds;
+
+                this.showStatus('Starting camera processing...', '');
+                this.updateBadge('Processing');
+
+                try {
+                    // Generate a unique session ID for this camera stream
+                    const sessionId = `camera_${this.channelNumber}_${Date.now()}`;
+                    
+                    // Update button UI: Hide "Start Processing", Show "Stop Processing"
+                    const streamBtn = this.element.querySelector('.btn-stream');
+                    const stopBtn = this.element.querySelector('.btn-stop');
+                    streamBtn.classList.add('hidden');
+                    stopBtn.classList.remove('hidden');
+                    
+                    // Show vehicle count display
+                    const countDisplay = this.element.querySelector('.vehicle-count-display');
+                    countDisplay.classList.remove('hidden');
+                    
+                    this.showStatus('Camera processing active', 'success');
+                    
+                    // Start capturing and processing frames locally
+                    this.startLocalFrameProcessing(sessionId, targetFps);
+                    
+                } catch (err) {
+                    console.error('Failed to start camera processing:', err);
+                    this.showStatus('Failed to start processing: ' + err.message, 'error');
+                    this.updateBadge('Error');
+                }
+            }
+
+            startLocalFrameProcessing(sessionId, targetFps) {
+                // Create canvas for frame capture
+                const captureCanvas = document.createElement('canvas');
+                const captureCtx = captureCanvas.getContext('2d');
+                
+                // Create a canvas overlay to display processed frames
+                const previewArea = this.element.querySelector('.preview-area');
+                let displayCanvas = previewArea.querySelector('.processed-canvas');
+                
+                if (!displayCanvas) {
+                    displayCanvas = document.createElement('canvas');
+                    displayCanvas.className = 'processed-canvas';
+                    displayCanvas.style.position = 'absolute';
+                    displayCanvas.style.top = '0';
+                    displayCanvas.style.left = '0';
+                    displayCanvas.style.width = '100%';
+                    displayCanvas.style.height = '100%';
+                    displayCanvas.style.objectFit = 'contain';
+                    displayCanvas.style.zIndex = '5';
+                    displayCanvas.style.display = 'none';
+                    displayCanvas.style.backgroundColor = '#000';
+                    previewArea.appendChild(displayCanvas);
+                }
+                
+                const displayCtx = displayCanvas.getContext('2d');
+                
+                // Set canvas sizes to match video
+                captureCanvas.width = this.previewVideo.videoWidth;
+                captureCanvas.height = this.previewVideo.videoHeight;
+                displayCanvas.width = this.previewVideo.videoWidth;
+                displayCanvas.height = this.previewVideo.videoHeight;
+
+                // Connect to camera stream WebSocket for YOLO processing
+                const wsProtocol = location.protocol === 'https:' ? 'wss://' : 'ws://';
+                this.cameraWs = new WebSocket(`${wsProtocol}${location.host}/ws/camera/${sessionId}/`);
+                
+                this.cameraWs.onopen = () => {
+                    console.log('✓ Camera stream WebSocket connected');
+                    this.showStatus('🔄 Processing live feed with YOLO...', 'success');
+                    
+                    // Hide original video, show processed canvas
+                    this.previewVideo.style.opacity = '0';
+                    displayCanvas.style.display = 'block';
+                };
+                
+                this.cameraWs.onmessage = (event) => {
+                    const data = JSON.parse(event.data);
+                    
+                    console.log('Received:', data);
+                    
+                    if (data.event === 'processed_frame') {
+                        // Display processed frame with detections
+                        if (data.frame) {
+                            const img = new Image();
+                            img.onload = () => {
+                                // Clear canvas and draw processed frame
+                                displayCtx.clearRect(0, 0, displayCanvas.width, displayCanvas.height);
+                                displayCtx.drawImage(img, 0, 0, displayCanvas.width, displayCanvas.height);
+                                console.log('✓ Frame displayed');
+                            };
+                            img.onerror = () => {
+                                console.error('❌ Failed to load processed frame');
+                            };
+                            img.src = 'data:image/jpeg;base64,' + data.frame;
+                        } else {
+                            console.warn('⚠️ No frame data received');
+                        }
+                        
+                        // Update vehicle counts
+                        if (data.counts) {
+                            this.updateVehicleCounts(data.counts);
+                            console.log('🚗 Vehicle count:', data.counts.vehicles_in_mask);
+                        }
+                    } else if (data.error) {
+                        console.error('❌ Processing error:', data.error);
+                        if (data.traceback) {
+                            console.error('Traceback:', data.traceback);
+                        }
+                        this.showStatus('Error: ' + data.error, 'error');
+                    } else if (data.message) {
+                        console.log('📩 Message:', data.message);
+                    }
+                };
+                
+                this.cameraWs.onerror = (error) => {
+                    console.error('❌ WebSocket error:', error);
+                    this.showStatus('Connection error - check console', 'error');
+                };
+                
+                this.cameraWs.onclose = () => {
+                    console.log('🔌 Camera stream WebSocket closed');
+                    if (this.captureInterval) {
+                        cancelAnimationFrame(this.captureInterval);
+                        this.captureInterval = null;
+                    }
+                    // Restore original video visibility
+                    if (this.previewVideo) {
+                        this.previewVideo.style.opacity = '1';
+                    }
+                    // Remove display canvas
+                    if (displayCanvas && displayCanvas.parentNode) {
+                        displayCanvas.remove();
+                    }
+                };
+                
+                // Deterministic frame skipping for exact FPS processing
+                let totalFrameCount = 0;
+                let processedFrameCount = 0;
+                
+                // Get camera's actual FPS (default 30 if can't detect)
+                const cameraFps = 30; // Most webcams are 30fps
+                
+                // Calculate frame skip interval: process every Nth frame
+                // Example: 30fps camera, 10fps processing -> skip = 3 (process frame 0, 3, 6, 9...)
+                const frameSkip = Math.max(1, Math.round(cameraFps / targetFps));
+                
+                console.log(`🎬 Camera: ${cameraFps} FPS, Processing: ${targetFps} FPS, Frame skip: ${frameSkip} (every ${frameSkip}th frame)`);
+                
+                // Use requestAnimationFrame for smooth frame capture at camera's native FPS
+                const captureFrame = () => {
+                    if (!this.previewVideo || !this.previewVideo.srcObject) {
+                        console.log('⚠️ Video stopped');
+                        return;
+                    }
+                    
+                    if (this.cameraWs.readyState !== WebSocket.OPEN) {
+                        console.log('⚠️ WebSocket not open, state:', this.cameraWs.readyState);
+                        this.captureInterval = requestAnimationFrame(captureFrame);
+                        return;
+                    }
+                    
+                    totalFrameCount++;
+                    
+                    // Process every Nth frame (deterministic skipping)
+                    if (totalFrameCount % frameSkip === 0) {
+                        processedFrameCount++;
+                        
+                        // Capture current video frame
+                        captureCtx.drawImage(this.previewVideo, 0, 0, captureCanvas.width, captureCanvas.height);
+                        
+                        // Convert to base64 JPEG
+                        const frameData = captureCanvas.toDataURL('image/jpeg', 0.8);
+                        const base64 = frameData.split(',')[1];
+                        
+                        // Send frame with mask data to backend
+                        try {
+                            this.cameraWs.send(JSON.stringify({
+                                event: 'frame',
+                                frame: base64,
+                                mask: this.maskPoints.length > 0 ? this.maskPoints : null
+                            }));
+                        } catch (err) {
+                            console.error('❌ Error sending frame:', err);
+                        }
+                        
+                        // Log every 30 processed frames
+                        if (processedFrameCount % 30 === 0) {
+                            const actualFps = (processedFrameCount / totalFrameCount * cameraFps).toFixed(1);
+                            console.log(`📤 Processed ${processedFrameCount} frames (skipped ${totalFrameCount - processedFrameCount}), Actual FPS: ${actualFps}`);
+                        }
+                    }
+                    
+                    // Continue capturing at camera's native frame rate
+                    this.captureInterval = requestAnimationFrame(captureFrame);
+                };
+                
+                // Start frame capture loop
+                this.captureInterval = requestAnimationFrame(captureFrame);
+                this.currentSessionId = sessionId;
             }
 
             async useServerCamera() {
@@ -1075,7 +1365,59 @@
             }
 
             async useLocalCamera() {
-                this.showStatus('Local camera - to be implemented', 'success');
+                const select = this.element.querySelector(`#camera-${this.channelNumber}`);
+                const deviceId = select.value;
+                
+                if (!deviceId) {
+                    this.showStatus('Please select a camera first', 'error');
+                    return;
+                }
+                
+                try {
+                    this.showStatus('Starting camera...', '');
+                    
+                    // Get camera stream with selected device
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        video: { deviceId: { exact: deviceId } },
+                        audio: false
+                    });
+                    
+                    // Setup preview area
+                    const previewArea = this.element.querySelector('.preview-area');
+                    previewArea.innerHTML = '';
+                    previewArea.style.position = 'relative';
+                    
+                    // Create video element for live feed
+                    this.previewVideo = document.createElement('video');
+                    this.previewVideo.autoplay = true;
+                    this.previewVideo.muted = true;
+                    this.previewVideo.srcObject = stream;
+                    this.previewVideo.style.display = 'block';
+                    this.previewVideo.style.width = '100%';
+                    
+                    previewArea.appendChild(this.previewVideo);
+                    
+                    // Setup mask canvas overlay
+                    // Use both loadedmetadata and playing events to ensure canvas is ready
+                    const setupCanvas = () => {
+                        setTimeout(() => {
+                            this.setupMaskCanvas();
+                            // Force initial resize after a short delay to ensure dimensions are ready
+                            setTimeout(() => this.resizeMaskCanvas(), 100);
+                        }, 50);
+                    };
+                    
+                    this.previewVideo.addEventListener('loadedmetadata', setupCanvas);
+                    this.previewVideo.addEventListener('playing', setupCanvas, { once: true });
+                    
+                    const cameraName = select.options[select.selectedIndex].text;
+                    this.showStatus(`Live: ${cameraName}`, 'success');
+                    this.updateBadge('Live');
+                    
+                } catch (err) {
+                    console.error('Failed to start camera:', err);
+                    this.showStatus('Failed to start camera: ' + err.message, 'error');
+                }
             }
 
             subscribeToJob(jobId) {
@@ -1247,6 +1589,13 @@
                     this.ws = null;
                 }
                 
+                // Close camera WebSocket if active
+                if (this.cameraWs) {
+                    this.cameraWs.send(JSON.stringify({ event: 'stop' }));
+                    this.cameraWs.close();
+                    this.cameraWs = null;
+                }
+                
                 // Stop local stream if active
                 if (this.localStream) {
                     this.localStream.getTracks().forEach(t => t.stop());
@@ -1257,7 +1606,7 @@
                     this.localWs = null;
                 }
                 if (this.captureInterval) {
-                    clearInterval(this.captureInterval);
+                    cancelAnimationFrame(this.captureInterval);
                     this.captureInterval = null;
                 }
                 
@@ -1272,6 +1621,16 @@
                 // Hide vehicle count display
                 const countDisplay = this.element.querySelector('.vehicle-count-display');
                 countDisplay.classList.add('hidden');
+                
+                // Update button UI: Show "Start Processing", Hide "Stop Processing"
+                const streamBtn = this.element.querySelector('.btn-stream');
+                const stopBtn = this.element.querySelector('.btn-stop');
+                
+                if (this.currentSource === 'camera') {
+                    streamBtn.classList.remove('hidden');
+                    streamBtn.textContent = 'Start Processing';
+                }
+                stopBtn.classList.add('hidden');
                 
                 this.updateBadge('Stopped');
                 this.showStatus('Processing stopped', 'success');
