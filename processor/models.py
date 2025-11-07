@@ -1,5 +1,18 @@
 from django.db import models
 from django.utils import timezone
+from django.conf import settings
+import os
+
+# Import traffic management models
+if getattr(settings, 'ENABLE_GIS', False) or os.environ.get('ENABLE_GIS', '0') == '1':
+    try:
+        from .traffic_models import *
+    except ImportError:
+        # Fallback if GIS libraries not available
+        from .models_fallback import Zone, TrafficSignal, TrafficLog, VehicleDetection, AdaptiveSignalRule
+else:
+    # Use fallback models by default
+    from .models_fallback import Zone, TrafficSignal, TrafficLog, VehicleDetection, AdaptiveSignalRule
 
 
 class VideoJob(models.Model):

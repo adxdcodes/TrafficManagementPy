@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🗺️ Raipur Traffic Map - UPDATED NO LANDMARKS</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin=""/>
+    
+    <style>
+        :root {
+            --primary-color: #2563eb;
+            --success-color: #10b981;
+            --warning-color: #f59e0b;
+            --danger-color: #ef4444;
+            --bg-color: #f8fafc;
+            --card-bg: #ffffff;
+            --text-primary: #1f2937;
+            --text-secondary: #6b7280;
+            --shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            --border-radius: 8px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            line-height: 1.6;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px 0;
+            box-shadow: var(--shadow);
+        }
+
+        .header .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        h1 {
+            font-size: 28px;
+            font-weight: 700;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 20px;
+        }
+
+        .nav-links a {
+            text-decoration: none;
+            color: rgba(255, 255, 255, 0.9);
+            font-weight: 500;
+            padding: 8px 16px;
+            border-radius: 6px;
+            transition: all 0.2s ease;
+        }
+
+        .nav-links a:hover, .nav-links a.active {
+            color: white;
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .main-container {
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 0 20px;
+        }
+
+        .map-info {
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: var(--border-radius);
+            margin-bottom: 20px;
+            box-shadow: var(--shadow);
+        }
+
+        .map-info h2 {
+            color: var(--primary-color);
+            margin-bottom: 10px;
+        }
+
+        .map-info p {
+            color: var(--text-secondary);
+            margin-bottom: 10px;
+        }
+
+        .map-container {
+            position: relative;
+            height: 600px;
+            border-radius: var(--border-radius);
+            overflow: hidden;
+            box-shadow: var(--shadow);
+        }
+
+        #map {
+            height: 100%;
+            width: 100%;
+        }
+
+        .map-controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .control-btn {
+            background: var(--card-bg);
+            border: none;
+            padding: 10px;
+            border-radius: 6px;
+            box-shadow: var(--shadow);
+            cursor: pointer;
+            color: var(--text-primary);
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+        }
+
+        .control-btn:hover {
+            background: var(--primary-color);
+            color: white;
+        }
+
+        .city-landmarks {
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: var(--border-radius);
+            margin-top: 20px;
+            box-shadow: var(--shadow);
+        }
+
+        .landmark-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 15px;
+            margin-top: 15px;
+        }
+
+        .zone-item {
+            padding: 15px;
+            background: var(--bg-color);
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border-left: 4px solid var(--primary-color);
+        }
+
+        .zone-item:hover {
+            background: var(--primary-color);
+            color: white;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+
+        .zone-item:active {
+            transform: translateY(0);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .zone-item.clicked {
+            animation: zoneClick 0.6s ease;
+        }
+
+        @keyframes zoneClick {
+            0% { transform: scale(1); }
+            25% { transform: scale(0.95); }
+            50% { transform: scale(1.02); }
+            100% { transform: scale(1); }
+        }
+
+        .zone-item h4 {
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .zone-item p {
+            font-size: 12px;
+            opacity: 0.8;
+            margin: 4px 0;
+        }
+
+        .zone-stats {
+            display: flex;
+            gap: 12px;
+            margin-top: 8px;
+            flex-wrap: wrap;
+        }
+
+        .zone-stat {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 11px;
+        }
+
+        .congestion-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .congestion-low {
+            background: #dcfce7;
+            color: #16a34a;
+        }
+
+        .congestion-medium {
+            background: #fef3c7;
+            color: #d97706;
+        }
+
+        .congestion-high {
+            background: #fee2e2;
+            color: #dc2626;
+        }
+
+        .loading-message {
+            text-align: center;
+            padding: 20px;
+            color: var(--text-secondary);
+        }
+
+        @media (max-width: 768px) {
+            .header .container {
+                flex-direction: column;
+                gap: 15px;
+            }
+
+            .nav-links {
+                flex-wrap: wrap;
+                justify-content: center;
+            }
+
+            .map-container {
+                height: 400px;
+            }
+
+            .landmark-list {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <div class="container">
+            <h1>🗺️ Raipur Traffic Map</h1>
+            <nav class="nav-links">
+                <a href="/">🏠 Home</a>
+                <a href="/dashboard/">📹 Videos</a>
+                <a href="/map/" class="active">🗺️ Map</a>
+                <a href="/analytics/">📊 Analytics</a>
+            </nav>
+        </div>
+    </header>
+
+    <div class="main-container">
+        <div class="map-info">
+            <h2>📍 Raipur City Map</h2>
+            <p>Basic interactive map showing Raipur, Chhattisgarh. Navigate using mouse or touch controls.</p>
+            <p><strong>Coordinates:</strong> 21.2514°N, 81.6091°E</p>
+        </div>
+
+        <div class="map-container">
+            <div class="map-controls">
+                <button class="control-btn" onclick="centerOnRaipur()">📍 Center on Raipur</button>
+                <button class="control-btn" onclick="zoomIn()">🔍 Zoom In</button>
+                <button class="control-btn" onclick="zoomOut()">🔍 Zoom Out</button>
+            </div>
+            <div id="map"></div>
+        </div>
+
+        <div class="city-landmarks">
+            <h2>🚦 Traffic-Prone Zones</h2>
+            <p style="font-size: 14px; color: #6b7280; margin-bottom: 15px;">
+                Click on a zone to view its location and traffic statistics on the map
+            </p>
+            <div id="zones-list" class="landmark-list">
+                <div class="loading-message">⏳ Loading traffic zones from database...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JavaScript -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin=""></script>
+
+    <script>
+        // Global variables
+        let leafletMap = null;
+        let zoneMarkers = [];
+        
+        // Initialize map when DOM is ready
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('🗺️ DOM loaded - Initializing Raipur map...');
+            
+            // Traffic zones data from Django context (Python-rendered)
+            const trafficZones = {{ traffic_zones|safe }};
+            console.log('📊 Received zones from Python:', trafficZones);
+            
+            // Raipur coordinates
+            const raipurLat = 21.2514;
+            const raipurLng = 81.6091;
+            const zoomLevel = 12;
+            
+            try {
+                console.log(`📍 Centering map at: ${raipurLat}, ${raipurLng}`);
+                
+                // Initialize the map
+                leafletMap = L.map('map').setView([raipurLat, raipurLng], zoomLevel);
+                window.leafletMap = leafletMap;
+            
+                // Add CartoDB Positron tiles (clean, minimal labels)
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?v=2', {
+                    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+                    maxZoom: 19,
+                    subdomains: 'abcd'
+                }).addTo(leafletMap);
+                
+                console.log('✅ Map tiles loaded successfully');
+
+                // Load zones immediately (no async fetch needed)
+                leafletMap.whenReady(function() {
+                    console.log('🎉 Map is fully ready! Displaying traffic zones...');
+                    displayZones(trafficZones);
+                });
+
+                // Control functions (make them global)
+                window.centerOnRaipur = function() {
+                    leafletMap.setView([raipurLat, raipurLng], zoomLevel);
+                };
+
+                window.zoomIn = function() {
+                    leafletMap.zoomIn();
+                };
+
+                window.zoomOut = function() {
+                    leafletMap.zoomOut();
+                };
+
+                window.goToZone = function(lat, lng, zoneName) {
+                    console.log(`🎯 Flying to zone: ${zoneName} at [${lat}, ${lng}]`);
+                    leafletMap.flyTo([lat, lng], 16, {
+                        animate: true,
+                        duration: 1.5
+                    });
+                };
+
+                // Add some basic styling to the map
+                leafletMap.attributionControl.setPrefix('Raipur Traffic Management System');
+            
+                console.log('✅ Basic Raipur map loaded successfully');
+                console.log(`📍 Centered at: ${raipurLat}, ${raipurLng}`);
+                
+            } catch (error) {
+                console.error('❌ Error loading map:', error);
+                document.getElementById('map').innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;background:#f0f0f0;color:#666;font-size:16px;"><p>❌ Error loading map. Please refresh the page.</p></div>';
+            }
+
+            // Display zones function - works with Python-rendered data
+            function displayZones(zones) {
+                const zonesList = document.getElementById('zones-list');
+                
+                console.log(`🎯 Displaying ${zones.length} zones on map and sidebar...`);
+                
+                if (!zones || zones.length === 0) {
+                    zonesList.innerHTML = '<div class="loading-message">📭 No traffic zones available. Add zones from the admin panel.</div>';
+                    return;
+                }
+                
+                // Clear existing zones
+                zonesList.innerHTML = '';
+                
+                // Clear existing markers
+                if (window.leafletMap && zoneMarkers) {
+                    zoneMarkers.forEach(marker => window.leafletMap.removeLayer(marker));
+                }
+                zoneMarkers = [];
+                
+                // Display each zone
+                zones.forEach((zone, index) => {
+                    console.log(`📍 Processing zone ${index + 1}: ${zone.zone_name} at [${zone.latitude}, ${zone.longitude}]`);
+                    
+                    // Create zone list item
+                    const zoneItem = createZoneListItem(zone);
+                    zonesList.appendChild(zoneItem);
+                    
+                    // Add marker to map
+                    addZoneMarker(zone);
+                });
+                
+                console.log('✅ All zones displayed successfully');
+            }
+
+        // Display zones in the list and on map
+        function displayZones(zones) {
+            const zonesList = document.getElementById('zones-list');
+            zonesList.innerHTML = '';
+            
+            console.log(`📊 Displaying ${zones.length} zones:`, zones);
+            console.log('🗃️ RAW ZONE DATA FROM DATABASE:', JSON.stringify(zones, null, 2));
+            
+            zones.forEach((zone, index) => {
+                console.log(`Zone ${index + 1}:`, {
+                    name: zone.zone_name || zone.name,
+                    lat: zone.latitude,
+                    lng: zone.longitude,
+                    hasCoords: !!(zone.latitude && zone.longitude),
+                    fullZoneData: zone
+                });
+                
+                // Create zone list item
+                const zoneItem = createZoneListItem(zone);
+                zonesList.appendChild(zoneItem);
+                
+                // Add marker to map if coordinates are available
+                if (zone.latitude && zone.longitude) {
+                    console.log(`✅ Adding marker for: ${zone.zone_name || zone.name} at [${zone.latitude}, ${zone.longitude}]`);
+                    addZoneMarker(zone);
+                } else {
+                    console.warn(`⚠️ No coordinates for: ${zone.zone_name || zone.name}`, zone);
+                    console.log('Zone data:', zone);
+                }
+            });
+        }
+
+        // Create zone list item HTML
+        function createZoneListItem(zone) {
+            const div = document.createElement('div');
+            div.className = 'zone-item';
+            div.onclick = () => {
+                // Add click animation
+                div.classList.add('clicked');
+                setTimeout(() => div.classList.remove('clicked'), 600);
+                
+                // Navigate to zone using coordinates
+                window.goToZone(zone.latitude, zone.longitude, zone.zone_name || zone.name);
+            };
+            
+            // Determine congestion level and badge
+            const congestionLevel = zone.congestion_level || 'low';
+            const congestionBadge = getCongestionBadge(congestionLevel);
+            
+            // Format statistics
+            const avgSpeed = zone.avg_speed !== null && zone.avg_speed !== undefined ? 
+                `${zone.avg_speed} km/h` : 'N/A';
+            const vehicleDensity = zone.vehicle_density !== null && zone.vehicle_density !== undefined ? 
+                `${zone.vehicle_density} vehicles/min` : 'N/A';
+            
+            div.innerHTML = `
+                <h4>
+                    🚦 ${zone.zone_name || zone.name || 'Unnamed Zone'}
+                    ${congestionBadge}
+                </h4>
+                <p>${zone.description || 'No description available'}</p>
+                <div class="zone-stats">
+                    <div class="zone-stat">
+                        <span>🚗</span>
+                        <span>${vehicleDensity}</span>
+                    </div>
+                    <div class="zone-stat">
+                        <span>⚡</span>
+                        <span>${avgSpeed}</span>
+                    </div>
+                </div>
+            `;
+            
+            return div;
+        }
+
+        // Get congestion badge HTML
+        function getCongestionBadge(level) {
+            const badges = {
+                'low': '<span class="congestion-badge congestion-low">Low Congestion</span>',
+                'medium': '<span class="congestion-badge congestion-medium">Medium Congestion</span>',
+                'high': '<span class="congestion-badge congestion-high">High Congestion</span>'
+            };
+            return badges[level] || badges['low'];
+        }
+
+        // Add zone marker to map
+        function addZoneMarker(zone) {
+            try {
+                console.log(`🎯 Adding marker for zone:`, zone.name, `at [${zone.latitude}, ${zone.longitude}]`);
+                
+                // Use RED markers as requested - make them all red for visibility
+                const color = '#dc2626'; // Always red for high visibility
+                
+                // Create custom icon - LARGER and always RED
+                const iconHtml = `
+                    <div style="
+                        background-color: ${color};
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 50%;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        border: 4px solid white;
+                        box-shadow: 0 4px 8px rgba(0,0,0,0.4);
+                        font-size: 20px;
+                        cursor: pointer;
+                    ">�</div>
+                `;
+                
+                const icon = L.divIcon({
+                    html: iconHtml,
+                    className: 'zone-marker',
+                    iconSize: [30, 30],
+                    iconAnchor: [15, 15]
+                });
+                
+                // Create marker
+                const marker = L.marker([zone.latitude, zone.longitude], { icon: icon });
+                
+                // Add popup
+                const popupContent = `
+                    <div style="min-width: 200px;">
+                        <h3 style="margin: 0 0 10px 0; color: ${color};">
+                            🚦 ${zone.zone_name || zone.name || 'Unnamed Zone'}
+                        </h3>
+                        <p style="margin: 5px 0;"><strong>Description:</strong> ${zone.description || 'N/A'}</p>
+                        <p style="margin: 5px 0;"><strong>Congestion:</strong> ${getCongestionBadge(zone.congestion_level)}</p>
+                        <p style="margin: 5px 0;"><strong>Avg Speed:</strong> ${zone.avg_speed || 'N/A'} km/h</p>
+                        <p style="margin: 5px 0;"><strong>Vehicle Density:</strong> ${zone.vehicle_density || 'N/A'} vehicles/min</p>
+                    </div>
+                `;
+                marker.bindPopup(popupContent);
+                
+                // Add to map - should be ready now since we wait for whenReady event
+                const map = window.leafletMap;
+                
+                if (map && typeof map.addLayer === 'function') {
+                    try {
+                        marker.addTo(map);
+                        zoneMarkers.push(marker);
+                        console.log(`✅ Successfully added marker to map for: ${zone.name}`);
+                    } catch (error) {
+                        console.error('❌ Error adding marker:', error, zone);
+                        console.log('Map state:', {
+                            mapExists: !!map,
+                            mapLoaded: map._loaded,
+                            mapContainer: map._container,
+                            hasAddLayer: typeof map.addLayer
+                        });
+                    }
+                } else {
+                    console.error('❌ Map still not ready when trying to add marker for:', zone.name);
+                    console.log('Map object:', map);
+                }
+                
+            } catch (error) {
+                console.error('❌ Error adding zone marker:', error, zone);
+            }
+        }
+
+        // Go to zone on map
+        function goToZone(zone) {
+            console.log('🎯 goToZone called with:', zone);
+            console.log('Zone coordinates check:', {
+                lat: zone.latitude,
+                lng: zone.longitude,
+                hasLat: !!zone.latitude,
+                hasLng: !!zone.longitude,
+                latType: typeof zone.latitude,
+                lngType: typeof zone.longitude
+            });
+            
+            // Use global map reference
+            const map = window.leafletMap;
+            if (!map) {
+                console.error('❌ Leaflet map not found!');
+                return;
+            }
+            
+            if (zone.latitude && zone.longitude) {
+                const lat = parseFloat(zone.latitude);
+                const lng = parseFloat(zone.longitude);
+                
+                console.log(`🗺️ Navigating to zone: ${zone.zone_name || zone.name}`, {lat, lng});
+                console.log(`📍 Current map center:`, map.getCenter());
+                console.log(`🔍 Current zoom:`, map.getZoom());
+                
+                // Smooth fly to the zone location with zoom level 16 (closer view)
+                map.flyTo([lat, lng], 16, {
+                    duration: 1.5,  // Animation duration in seconds
+                    easeLinearity: 0.5
+                });
+                
+                console.log(`✈️ Flying to [${lat}, ${lng}] at zoom 16`);
+                
+                // Find and open the marker popup after a short delay
+                setTimeout(() => {
+                    const marker = zoneMarkers.find(m => {
+                        const pos = m.getLatLng();
+                        const matches = Math.abs(pos.lat - lat) < 0.0001 && 
+                                       Math.abs(pos.lng - lng) < 0.0001;
+                        if (matches) {
+                            console.log(`✅ Found marker at:`, pos);
+                        }
+                        return matches;
+                    });
+                    
+                    if (marker) {
+                        console.log(`🎈 Opening popup for marker`);
+                        marker.openPopup();
+                    } else {
+                        console.warn(`⚠️ No marker found for coordinates [${lat}, ${lng}]`);
+                        console.log(`Available markers:`, zoneMarkers.map(m => m.getLatLng()));
+                    }
+                }, 1000);  // Wait for animation to mostly complete
+            } else {
+                console.error('❌ Zone has no coordinates:', zone);
+                alert('⚠️ This zone does not have GPS coordinates defined.');
+            }
+        }
+
+        }); // End DOMContentLoaded event listener
+    </script>
+</body>
+</html>

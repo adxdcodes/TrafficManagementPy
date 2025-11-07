@@ -1,0 +1,1277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🗺️ {{ page_title }} - Raipur Traffic Management</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin=""/>
+    
+    <!-- Chart.js for analytics -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <style>
+        :root {
+            --primary-color: #2563eb;
+            --success-color: #10b981;
+            --warning-color: #f59e0b;
+            --danger-color: #ef4444;
+            --bg-color: #f8fafc;
+            --card-bg: #ffffff;
+            --text-primary: #1f2937;
+            --text-secondary: #6b7280;
+            --shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            --border-radius: 8px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            line-height: 1.6;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px 0;
+            box-shadow: var(--shadow);
+        }
+
+        .header .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 1.8rem;
+            font-weight: 600;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 20px;
+        }
+
+        .nav-links a {
+            color: white;
+            text-decoration: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            transition: background-color 0.3s;
+        }
+
+        .nav-links a:hover {
+            background-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .main-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            gap: 20px;
+            height: calc(100vh - 120px);
+        }
+
+        .sidebar {
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+            box-shadow: var(--shadow);
+            padding: 20px;
+            overflow-y: auto;
+        }
+
+        .sidebar h3 {
+            margin-bottom: 15px;
+            color: var(--text-primary);
+            border-bottom: 2px solid var(--primary-color);
+            padding-bottom: 5px;
+        }
+
+        .zone-list {
+            list-style: none;
+        }
+
+        .zone-item {
+            padding: 10px;
+            margin-bottom: 8px;
+            background: #f9fafb;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.3s;
+            border-left: 4px solid transparent;
+        }
+
+        .zone-item:hover {
+            background: #e5e7eb;
+            transform: translateX(2px);
+        }
+
+        .zone-item.high-congestion {
+            border-left-color: var(--danger-color);
+        }
+
+        .zone-item.medium-congestion {
+            border-left-color: var(--warning-color);
+        }
+
+        .zone-item.low-congestion {
+            border-left-color: var(--success-color);
+        }
+
+        .zone-name {
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .zone-stats {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .congestion-badge {
+            display: inline-block;
+            padding: 2px 6px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: white;
+        }
+
+        .congestion-high { background-color: var(--danger-color); }
+        .congestion-medium { background-color: var(--warning-color); }
+        .congestion-low { background-color: var(--success-color); }
+
+        .map-container {
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+            box-shadow: var(--shadow);
+            overflow: hidden;
+            position: relative;
+        }
+
+        #map {
+            height: 100%;
+            width: 100%;
+            min-height: 600px;
+        }
+
+        .map-controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 1000;
+            background: white;
+            padding: 10px;
+            border-radius: 6px;
+            box-shadow: var(--shadow);
+        }
+
+        .control-button {
+            background: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 8px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 0 2px;
+            font-size: 0.9rem;
+        }
+
+        .control-button:hover {
+            background: #1d4ed8;
+        }
+
+ing         .signal-popup {
+            min-width: 200px;
+        }
+
+        .signal-popup h4 {
+            color: var(--text-primary);
+            margin-bottom: 8px;
+            border-bottom: 1px solid #e5e7eb;
+            padding-bottom: 4px;
+        }
+
+        .signal-info {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+            font-size: 0.9rem;
+        }
+
+        .signal-state {
+            padding: 2px 6px;
+            border-radius: 4px;
+            color: white;
+            font-size: 0.8rem;
+            font-weight: 500;
+        }
+
+        .state-red { background-color: var(--danger-color); }
+        .state-yellow { background-color: var(--warning-color); }
+        .state-green { background-color: var(--success-color); }
+        .state-unknown { background-color: var(--text-secondary); }
+
+        /* Traffic Flow Visualization Styles */
+        .traffic-flow-arrow {
+            animation: flowPulse 2s ease-in-out infinite;
+            pointer-events: none;
+        }
+
+        .flow-arrow-head {
+            animation: flowGlow 1.5s ease-in-out infinite alternate;
+        }
+
+        .heat-circle {
+            animation: heatPulse 3s ease-in-out infinite;
+            pointer-events: none;
+        }
+
+        @keyframes flowPulse {
+            0%, 100% { opacity: 0.6; }
+            50% { opacity: 1; }
+        }
+
+        @keyframes flowGlow {
+            0% { box-shadow: 0 0 5px rgba(255,255,255,0.5); }
+            100% { box-shadow: 0 0 15px rgba(255,255,255,0.8); }
+        }
+
+        @keyframes heatPulse {
+            0%, 100% { opacity: 0.1; }
+            50% { opacity: 0.3; }
+        }
+
+        /* Enhanced Traffic Light Styles */
+        .traffic-light {
+            background: #2d2d2d;
+            border-radius: 12px;
+            padding: 4px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+            border: 2px solid #1a1a1a;
+        }
+
+        .light {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            margin: 2px;
+            border: 1px solid #222;
+            transition: all 0.3s ease;
+        }
+
+        .light.active {
+            box-shadow: 0 0 12px currentColor, inset 0 0 6px rgba(255,255,255,0.3);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+
+        .animated-signal:hover .traffic-light {
+            transform: scale(1.1);
+            transition: transform 0.2s ease;
+        }
+
+        /* Enhanced Zone Popup Styles */
+        .zone-popup {
+            min-width: 250px;
+            font-family: 'Segoe UI', sans-serif;
+        }
+
+        .zone-stats-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 4px 0;
+            border-bottom: 1px solid #f0f0f0;
+        }
+
+        .stat-row:last-child {
+            border-bottom: none;
+        }
+
+        /* Zone polygon animations */
+        .zone-polygon.congestion-high {
+            animation: pulse-red 3s infinite;
+        }
+
+        .zone-polygon.congestion-medium {
+            animation: pulse-yellow 4s infinite;
+        }
+
+        @keyframes pulse-red {
+            0%, 100% { fill-opacity: 0.4; }
+            50% { fill-opacity: 0.6; }
+        }
+
+        @keyframes pulse-yellow {
+            0%, 100% { fill-opacity: 0.25; }
+            50% { fill-opacity: 0.45; }
+        }
+
+        .stats-panel {
+            position: fixed;
+            bottom: 20px;
+            left: 20px;
+            background: var(--card-bg);
+            padding: 0;
+            border-radius: var(--border-radius);
+            box-shadow: var(--shadow);
+            min-width: 300px;
+            max-width: 350px;
+            z-index: 1000;
+            max-height: 70vh;
+            overflow-y: auto;
+        }
+
+        .stats-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px;
+            border-radius: var(--border-radius) var(--border-radius) 0 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .stats-header h4 {
+            margin: 0;
+            font-size: 1.1rem;
+        }
+
+        .efficiency-score {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 0.9rem;
+        }
+
+        .score-value {
+            font-weight: bold;
+            font-size: 1.1rem;
+        }
+
+        .stats-sections {
+            padding: 15px;
+        }
+
+        .stats-section {
+            margin-bottom: 20px;
+        }
+
+        .stats-section:last-child {
+            margin-bottom: 0;
+        }
+
+        .stats-section h5 {
+            margin: 0 0 10px 0;
+            font-size: 0.95rem;
+            color: var(--text-primary);
+            border-bottom: 1px solid #e5e7eb;
+            padding-bottom: 5px;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .congestion-bars {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .congestion-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.85rem;
+        }
+
+        .bar-label {
+            min-width: 50px;
+            font-weight: 500;
+        }
+
+        .bar-fill {
+            flex: 1;
+            height: 12px;
+            border-radius: 6px;
+            background: #f3f4f6;
+            position: relative;
+            overflow: hidden;
+            transition: width 0.5s ease;
+        }
+
+        .congestion-bar.low .bar-fill {
+            background: linear-gradient(to right, var(--success-color) var(--width, 0%), #f3f4f6 var(--width, 0%));
+        }
+
+        .congestion-bar.medium .bar-fill {
+            background: linear-gradient(to right, var(--warning-color) var(--width, 0%), #f3f4f6 var(--width, 0%));
+        }
+
+        .congestion-bar.high .bar-fill {
+            background: linear-gradient(to right, var(--danger-color) var(--width, 0%), #f3f4f6 var(--width, 0%));
+        }
+
+        .bar-count {
+            min-width: 20px;
+            text-align: right;
+            font-weight: bold;
+        }
+
+        .status-info {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.85rem;
+            padding: 4px 0;
+        }
+
+        .status-item span:last-child {
+            font-weight: 500;
+            color: var(--primary-color);
+        }
+
+        .stat-item {
+            text-align: center;
+            padding: 8px;
+            background: #f9fafb;
+            border-radius: 4px;
+        }
+
+        .stat-number {
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: var(--primary-color);
+        }
+
+        .stat-label {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 1.1rem;
+            color: var(--text-secondary);
+        }
+
+        /* Responsive design */
+        @media (max-width: 768px) {
+            .main-container {
+                grid-template-columns: 1fr;
+                grid-template-rows: auto 1fr;
+                height: auto;
+            }
+            
+            .sidebar {
+                max-height: 200px;
+            }
+            
+            .stats-panel {
+                position: relative;
+                bottom: auto;
+                left: auto;
+                margin-top: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <header class="header">
+        <div class="container">
+            <h1>🗺️ {{ page_title }}</h1>
+            <nav class="nav-links">
+                <a href="/">🏠 Home</a>
+                <a href="/dashboard/">📹 Videos</a>
+                <a href="/map/" class="active">🗺️ Map</a>
+                <a href="/analytics/">📊 Analytics</a>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="main-container">
+        <!-- Sidebar -->
+        <div class="sidebar">
+            <h3>Traffic Zones</h3>
+            <ul class="zone-list" id="zone-list">
+                <li class="loading">Loading zones...</li>
+            </ul>
+            
+            <h3 style="margin-top: 30px;">Map Layers</h3>
+            <div class="layer-controls">
+                <label style="display: block; margin-bottom: 8px;">
+                    <input type="checkbox" id="show-signals" checked> Traffic Signals
+                </label>
+                <label style="display: block; margin-bottom: 8px;">
+                    <input type="checkbox" id="show-zones" checked> Congestion Zones
+                </label>
+                <label style="display: block; margin-bottom: 8px;">
+                    <input type="checkbox" id="show-heatmap"> Traffic Heatmap
+                </label>
+                <label style="display: block; margin-bottom: 8px;">
+                    <input type="checkbox" id="show-flow"> Traffic Flow
+                </label>
+            </div>
+        </div>
+
+        <!-- Map Container -->
+        <div class="map-container">
+            <div class="map-controls">
+                <button class="control-button" onclick="refreshData()">🔄 Refresh</button>
+                <button class="control-button" onclick="toggleFullscreen()">⛶ Fullscreen</button>
+                <button class="control-button" onclick="exportMap()">📱 Export</button>
+            </div>
+            
+            <div id="map"></div>
+            <div class="loading" id="map-loading">Loading map data...</div>
+        </div>
+    </div>
+
+    <!-- Enhanced Stats Panel -->
+    <div class="stats-panel">
+        <div class="stats-header">
+            <h4>📊 Live Traffic Stats</h4>
+            <div class="efficiency-score">
+                <span class="score-label">Efficiency:</span>
+                <span class="score-value" id="efficiency-score">-</span>%
+            </div>
+        </div>
+        
+        <div class="stats-sections">
+            <!-- Traffic Overview -->
+            <div class="stats-section">
+                <h5>🚦 Traffic Overview</h5>
+                <div class="stats-grid">
+                    <div class="stat-item">
+                        <div class="stat-number" id="total-signals">-</div>
+                        <div class="stat-label">Signals</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number" id="total-vehicles">-</div>
+                        <div class="stat-label">Vehicles</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number" id="avg-speed">-</div>
+                        <div class="stat-label">Avg Speed (km/h)</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number" id="green-percentage">-</div>
+                        <div class="stat-label">Green Signals %</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Congestion Status -->
+            <div class="stats-section">
+                <h5>🚨 Congestion Status</h5>
+                <div class="congestion-bars">
+                    <div class="congestion-bar low">
+                        <span class="bar-label">Low</span>
+                        <div class="bar-fill" id="low-bar"></div>
+                        <span class="bar-count" id="low-count">-</span>
+                    </div>
+                    <div class="congestion-bar medium">
+                        <span class="bar-label">Medium</span>
+                        <div class="bar-fill" id="medium-bar"></div>
+                        <span class="bar-count" id="medium-count">-</span>
+                    </div>
+                    <div class="congestion-bar high">
+                        <span class="bar-label">High</span>
+                        <div class="bar-fill" id="high-bar"></div>
+                        <span class="bar-count" id="high-count">-</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live Updates -->
+            <div class="stats-section">
+                <h5>🔄 System Status</h5>
+                <div class="status-info">
+                    <div class="status-item">
+                        <span>Last Update:</span>
+                        <span id="last-update">-</span>
+                    </div>
+                    <div class="status-item">
+                        <span>Active Signals:</span>
+                        <span id="active-signals">-</span>
+                    </div>
+                    <div class="status-item">
+                        <span>Data Points:</span>
+                        <span id="total-logs">-</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JavaScript -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin=""></script>
+
+    <script>
+        // Map initialization with error handling
+        console.log('🗺️ Initializing Raipur Traffic Map...');
+        
+        // Global variables
+        let map;
+        let signalLayer;
+        let zoneLayer;
+        let heatmapLayer;
+        let signalsData = [];
+        let zonesData = [];
+        let selectedZone = null;
+        
+        try {
+            // Raipur coordinates
+            const mapCenter = [21.2514, 81.6091];
+            const mapZoom = 12;
+            
+            map = L.map('map').setView(mapCenter, mapZoom);
+            
+            console.log('✅ Map initialized at', mapCenter);
+        
+            // Add CartoDB Positron tiles (clean, minimal labels)
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+                maxZoom: 19,
+                subdomains: 'abcd'
+            }).addTo(map);
+
+            // Layer groups
+            signalLayer = L.layerGroup().addTo(map);
+            zoneLayer = L.layerGroup().addTo(map);
+            heatmapLayer = L.layerGroup();
+
+            // Enhanced animated traffic signal icons
+            const signalIcons = {
+            red: L.divIcon({
+                className: 'signal-marker animated-signal',
+                html: `<div class="traffic-light">
+                    <div class="light red active" style="background: #ef4444;"></div>
+                    <div class="light yellow" style="background: #3f3f3f;"></div>
+                    <div class="light green" style="background: #3f3f3f;"></div>
+                </div>`,
+                iconSize: [24, 60],
+                iconAnchor: [12, 30]
+            }),
+            yellow: L.divIcon({
+                className: 'signal-marker animated-signal',
+                html: `<div class="traffic-light">
+                    <div class="light red" style="background: #3f3f3f;"></div>
+                    <div class="light yellow active" style="background: #f59e0b;"></div>
+                    <div class="light green" style="background: #3f3f3f;"></div>
+                </div>`,
+                iconSize: [24, 60],
+                iconAnchor: [12, 30]
+            }),
+            green: L.divIcon({
+                className: 'signal-marker animated-signal',
+                html: `<div class="traffic-light">
+                    <div class="light red" style="background: #3f3f3f;"></div>
+                    <div class="light yellow" style="background: #3f3f3f;"></div>
+                    <div class="light green active" style="background: #10b981;"></div>
+                </div>`,
+                iconSize: [24, 60],
+                iconAnchor: [12, 30]
+            }),
+            unknown: L.divIcon({
+                className: 'signal-marker',
+                html: '<div style="background: #6b7280; width: 20px; height: 20px; border-radius: 50%; border: 3px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.3);"></div>',
+                iconSize: [26, 26],
+                iconAnchor: [13, 13]
+            })
+        };
+
+        // Load initial data
+        async function loadMapData() {
+            try {
+                document.getElementById('map-loading').style.display = 'block';
+                
+                // Load zones and signals data
+                const [zonesResponse, signalsResponse, statsResponse] = await Promise.all([
+                    fetch('/traffic/api/zones/'),
+                    fetch('/traffic/api/signals/'),
+                    fetch('/traffic/api/stats/')
+                ]);
+
+                zonesData = await zonesResponse.json();
+                signalsData = await signalsResponse.json();
+                const statsData = await statsResponse.json();
+
+                // Update UI
+                updateZonesList(zonesData);
+                updateSignalsOnMap(signalsData);
+                updateZonesOnMap(zonesData);
+                updateStatsPanel(statsData);
+
+                document.getElementById('map-loading').style.display = 'none';
+            } catch (error) {
+                console.error('Error loading map data:', error);
+                document.getElementById('map-loading').textContent = 'Error loading data. Please refresh.';
+            }
+        }
+
+        // Update zones list in sidebar
+        function updateZonesList(zones) {
+            const zoneList = document.getElementById('zone-list');
+            zoneList.innerHTML = '';
+
+            zones.forEach(zone => {
+                const li = document.createElement('li');
+                li.className = `zone-item ${zone.congestion_level}-congestion`;
+                li.innerHTML = `
+                    <div class="zone-name">${zone.name}</div>
+                    <div class="zone-stats">
+                        <span class="congestion-badge congestion-${zone.congestion_level}">${zone.congestion_level.toUpperCase()}</span>
+                        <span>${zone.avg_speed || 0} km/h</span>
+                    </div>
+                `;
+                li.onclick = () => zoomToZone(zone);
+                zoneList.appendChild(li);
+            });
+        }
+
+        // Update traffic signals on map
+        function updateSignalsOnMap(signals) {
+            signalLayer.clearLayers();
+
+            signals.features.forEach(signal => {
+                const { geometry, properties } = signal;
+                const [lng, lat] = geometry.coordinates;
+                
+                const marker = L.marker([lat, lng], {
+                    icon: signalIcons[properties.current_state] || signalIcons.unknown
+                });
+
+                const popupContent = `
+                    <div class="signal-popup">
+                        <h4>${properties.name}</h4>
+                        <div class="signal-info">
+                            <span>State:</span>
+                            <span class="signal-state state-${properties.current_state}">${properties.current_state.toUpperCase()}</span>
+                        </div>
+                        <div class="signal-info">
+                            <span>Vehicles:</span>
+                            <span><strong>${properties.vehicle_count}</strong></span>
+                        </div>
+                        <div class="signal-info">
+                            <span>Congestion:</span>
+                            <span class="congestion-badge congestion-${properties.congestion_level}">${properties.congestion_level.toUpperCase()}</span>
+                        </div>
+                        <div class="signal-info">
+                            <span>Zone:</span>
+                            <span>${properties.zone_name}</span>
+                        </div>
+                        <div class="signal-info">
+                            <span>Timing:</span>
+                            <span>NS: ${properties.signal_timing_ns}s / EW: ${properties.signal_timing_ew}s</span>
+                        </div>
+                        <hr style="margin: 8px 0;">
+                        <div style="text-align: center;">
+                            <button onclick="viewSignalDetails(${properties.id})" style="background: #2563eb; color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer;">View Details</button>
+                        </div>
+                    </div>
+                `;
+
+                marker.bindPopup(popupContent);
+                signalLayer.addLayer(marker);
+            });
+        }
+
+        // Enhanced zone visualization with dynamic styling
+        function updateZonesOnMap(zones) {
+            zoneLayer.clearLayers();
+
+            zones.features.forEach(zone => {
+                const { geometry, properties } = zone;
+                
+                // Convert GeoJSON coordinates to Leaflet format
+                const coordinates = geometry.coordinates[0].map(coord => [coord[1], coord[0]]);
+                
+                const color = getZoneColor(properties.congestion_level);
+                const fillOpacity = getZoneFillOpacity(properties.congestion_level);
+                
+                const polygon = L.polygon(coordinates, {
+                    color: color,
+                    weight: 3,
+                    opacity: 0.9,
+                    fillColor: color,
+                    fillOpacity: fillOpacity,
+                    className: `zone-polygon congestion-${properties.congestion_level}`
+                });
+
+                // Enhanced popup with more information
+                const popupContent = `
+                    <div class="zone-popup">
+                        <h4 style="color: ${color}; margin-bottom: 10px;">📍 ${properties.name}</h4>
+                        <div class="zone-stats-grid">
+                            <div class="stat-row">
+                                <span>🚦 Congestion:</span>
+                                <span class="congestion-badge congestion-${properties.congestion_level}">${properties.congestion_level.toUpperCase()}</span>
+                            </div>
+                            <div class="stat-row">
+                                <span>⚡ Avg Speed:</span>
+                                <span><strong>${properties.avg_speed || 0} km/h</strong></span>
+                            </div>
+                            <div class="stat-row">
+                                <span>🚗 Density:</span>
+                                <span><strong>${properties.vehicle_density || 0} vehicles/km²</strong></span>
+                            </div>
+                            <div class="stat-row">
+                                <span>🕐 Updated:</span>
+                                <span>${new Date().toLocaleTimeString()}</span>
+                            </div>
+                        </div>
+                        <div style="margin-top: 10px; text-align: center;">
+                            <button onclick="zoomToZone({id: ${properties.id}, name: '${properties.name}'})" 
+                                    style="background: ${color}; color: white; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; margin-right: 5px;">
+                                🔍 Focus Zone
+                            </button>
+                        </div>
+                    </div>
+                `;
+
+                polygon.bindPopup(popupContent);
+                
+                // Add hover effects
+                polygon.on('mouseover', function(e) {
+                    this.setStyle({
+                        weight: 5,
+                        opacity: 1,
+                        fillOpacity: fillOpacity + 0.2
+                    });
+                });
+                
+                polygon.on('mouseout', function(e) {
+                    this.setStyle({
+                        weight: 3,
+                        opacity: 0.9,
+                        fillOpacity: fillOpacity
+                    });
+                });
+
+                zoneLayer.addLayer(polygon);
+            });
+        }
+
+        // Get zone fill opacity based on congestion level
+        function getZoneFillOpacity(congestionLevel) {
+            switch (congestionLevel) {
+                case 'high': return 0.4;
+                case 'medium': return 0.25;
+                case 'low': return 0.15;
+                default: return 0.1;
+            }
+        }
+
+        // Enhanced statistics panel update
+        function updateStatsPanel(stats) {
+            // Basic metrics
+            document.getElementById('total-signals').textContent = stats.total_signals || 0;
+            document.getElementById('total-vehicles').textContent = stats.total_vehicles || 0;
+            document.getElementById('avg-speed').textContent = stats.avg_speed || 0;
+            document.getElementById('green-percentage').textContent = stats.green_signal_percentage || 0;
+            document.getElementById('efficiency-score').textContent = stats.efficiency_score || 0;
+            
+            // Congestion data
+            const congestion = stats.congestion_summary || {};
+            const totalSignals = stats.total_signals || 1;
+            
+            // Update congestion bars
+            updateCongestionBar('low', congestion.low || 0, totalSignals);
+            updateCongestionBar('medium', congestion.medium || 0, totalSignals);
+            updateCongestionBar('high', congestion.high || 0, totalSignals);
+            
+            // Status info
+            document.getElementById('last-update').textContent = new Date().toLocaleTimeString();
+            document.getElementById('active-signals').textContent = stats.active_signals || 0;
+            document.getElementById('total-logs').textContent = stats.total_logs || 0;
+            
+            // Color code efficiency score
+            const efficiencyElement = document.getElementById('efficiency-score');
+            const score = parseFloat(stats.efficiency_score || 0);
+            if (score >= 75) {
+                efficiencyElement.style.color = '#10b981';
+            } else if (score >= 50) {
+                efficiencyElement.style.color = '#f59e0b';
+            } else {
+                efficiencyElement.style.color = '#ef4444';
+            }
+        }
+        
+        function updateCongestionBar(level, count, total) {
+            const percentage = (count / total) * 100;
+            const barFill = document.getElementById(`${level}-bar`);
+            const countElement = document.getElementById(`${level}-count`);
+            
+            if (barFill) {
+                barFill.style.setProperty('--width', `${percentage}%`);
+                barFill.style.width = `${percentage}%`;
+            }
+            
+            if (countElement) {
+                countElement.textContent = count;
+            }
+        }
+
+        // Helper functions
+        function getZoneColor(congestionLevel) {
+            switch (congestionLevel) {
+                case 'high': return '#ef4444';
+                case 'medium': return '#f59e0b';
+                case 'low': return '#10b981';
+                default: return '#6b7280';
+            }
+        }
+
+        function zoomToZone(zone) {
+            selectedZone = zone;
+            
+            // Find the zone polygon in the layer and zoom to its bounds
+            zoneLayer.eachLayer((layer) => {
+                if (layer.feature && layer.feature.properties.id === zone.id) {
+                    map.fitBounds(layer.getBounds(), {
+                        padding: [20, 20],
+                        maxZoom: 15
+                    });
+                    
+                    // Highlight the zone temporarily
+                    layer.setStyle({
+                        weight: 6,
+                        opacity: 1,
+                        color: '#ffffff',
+                        fillOpacity: 0.6
+                    });
+                    
+                    setTimeout(() => {
+                        layer.setStyle({
+                            weight: 3,
+                            opacity: 0.9,
+                            color: getZoneColor(layer.feature.properties.congestion_level),
+                            fillOpacity: getZoneFillOpacity(layer.feature.properties.congestion_level)
+                        });
+                    }, 2000);
+                    
+                    return;
+                }
+            });
+        }
+
+        function viewSignalDetails(signalId) {
+            window.open(`/traffic/signal/${signalId}/`, '_blank');
+        }
+
+        function viewZoneDetails(zoneId) {
+            window.open(`/traffic/zone/${zoneId}/`, '_blank');
+        }
+
+        // Control functions
+        function refreshData() {
+            loadMapData();
+        }
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen();
+            } else {
+                document.exitFullscreen();
+            }
+        }
+
+        function refreshData() {
+            // Manual refresh with visual feedback
+            document.getElementById('map-loading').style.display = 'block';
+            document.getElementById('map-loading').textContent = 'Refreshing data...';
+            loadMapData();
+        }
+
+        function exportMap() {
+            // Create a simple data export
+            const data = {
+                timestamp: new Date().toISOString(),
+                zones: zonesData,
+                signals: signalsData,
+                stats: {
+                    total_signals: signalsData.features?.length || 0,
+                    total_zones: zonesData.features?.length || 0
+                }
+            };
+            
+            const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `raipur_traffic_${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        // Layer toggle controls
+        document.getElementById('show-signals').addEventListener('change', function(e) {
+            if (e.target.checked) {
+                map.addLayer(signalLayer);
+            } else {
+                map.removeLayer(signalLayer);
+            }
+        });
+
+        document.getElementById('show-zones').addEventListener('change', function(e) {
+            if (e.target.checked) {
+                map.addLayer(zoneLayer);
+            } else {
+                map.removeLayer(zoneLayer);
+            }
+        });
+
+        document.getElementById('show-heatmap').addEventListener('change', function(e) {
+            if (e.target.checked) {
+                createTrafficHeatmap();
+                map.addLayer(heatmapLayer);
+            } else {
+                map.removeLayer(heatmapLayer);
+            }
+        });
+
+        document.getElementById('show-flow').addEventListener('change', function(e) {
+            if (e.target.checked) {
+                updateTrafficFlow();
+                if (flowAnimationInterval) clearInterval(flowAnimationInterval);
+                animateTrafficFlow();
+            } else {
+                map.removeLayer(flowArrows);
+                if (flowAnimationInterval) clearInterval(flowAnimationInterval);
+            }
+        });
+
+        // Traffic Flow Visualization Functions
+        let flowArrows = L.layerGroup();
+        let flowAnimationInterval;
+
+        // Create traffic flow arrows between signals
+        function createTrafficFlowArrows(signals) {
+            flowArrows.clearLayers();
+            
+            signals.forEach(signal => {
+                const coord = signal.geometry.coordinates;
+                const vehicleCount = signal.properties.vehicle_count || 0;
+                
+                if (vehicleCount > 3) { // Only show arrows for active signals
+                    // Create flow arrows in 4 directions from each signal
+                    const directions = [
+                        {angle: 0, name: 'East'}, 
+                        {angle: 90, name: 'South'}, 
+                        {angle: 180, name: 'West'}, 
+                        {angle: 270, name: 'North'}
+                    ];
+                    
+                    directions.forEach(dir => {
+                        const flowIntensity = Math.min(vehicleCount / 20, 1); // Normalize to 0-1
+                        const arrowLength = 0.003 + (flowIntensity * 0.002); // Dynamic length
+                        
+                        // Calculate arrow end point
+                        const endLat = coord[1] + arrowLength * Math.sin(dir.angle * Math.PI / 180);
+                        const endLng = coord[0] + arrowLength * Math.cos(dir.angle * Math.PI / 180);
+                        
+                        // Create arrow polyline
+                        const arrow = L.polyline([
+                            [coord[1], coord[0]], 
+                            [endLat, endLng]
+                        ], {
+                            color: getFlowColor(flowIntensity),
+                            weight: 2 + (flowIntensity * 3),
+                            opacity: 0.7 + (flowIntensity * 0.3),
+                            className: 'traffic-flow-arrow'
+                        });
+                        
+                        // Add arrow head
+                        const arrowHead = L.circleMarker([endLat, endLng], {
+                            color: getFlowColor(flowIntensity),
+                            fillColor: getFlowColor(flowIntensity),
+                            fillOpacity: 0.8,
+                            radius: 3,
+                            className: 'flow-arrow-head'
+                        });
+                        
+                        flowArrows.addLayer(arrow);
+                        flowArrows.addLayer(arrowHead);
+                    });
+                }
+            });
+        }
+
+        // Get color based on traffic flow intensity
+        function getFlowColor(intensity) {
+            if (intensity < 0.3) return '#4CAF50'; // Green - low flow
+            if (intensity < 0.6) return '#FF9800'; // Orange - medium flow  
+            return '#F44336'; // Red - high flow
+        }
+
+        // Create traffic heatmap
+        function createTrafficHeatmap() {
+            heatmapLayer.clearLayers();
+            
+            if (!window.signalsData) return;
+            
+            const heatPoints = [];
+            window.signalsData.features.forEach(signal => {
+                const coord = signal.geometry.coordinates;
+                const vehicleCount = signal.properties.vehicle_count || 0;
+                const congestion = signal.properties.congestion_level;
+                
+                // Create heat intensity based on vehicle count and congestion
+                let intensity = vehicleCount / 30; // Normalize
+                if (congestion === 'high') intensity *= 1.5;
+                if (congestion === 'medium') intensity *= 1.2;
+                
+                heatPoints.push([coord[1], coord[0], Math.min(intensity, 1)]);
+            });
+            
+            // Create heat circles around each signal
+            heatPoints.forEach(point => {
+                const [lat, lng, intensity] = point;
+                const radius = 200 + (intensity * 300); // Dynamic radius
+                
+                const heatCircle = L.circle([lat, lng], {
+                    radius: radius,
+                    color: getHeatColor(intensity),
+                    fillColor: getHeatColor(intensity),
+                    fillOpacity: 0.1 + (intensity * 0.2),
+                    weight: 0,
+                    className: 'heat-circle'
+                });
+                
+                heatmapLayer.addLayer(heatCircle);
+            });
+        }
+
+        // Get heatmap color
+        function getHeatColor(intensity) {
+            const colors = [
+                '#4CAF50', // Green
+                '#8BC34A', // Light Green
+                '#CDDC39', // Lime
+                '#FFEB3B', // Yellow
+                '#FFC107', // Amber
+                '#FF9800', // Orange
+                '#FF5722', // Deep Orange
+                '#F44336'  // Red
+            ];
+            
+            const index = Math.floor(intensity * (colors.length - 1));
+            return colors[Math.min(index, colors.length - 1)];
+        }
+
+        // Animate traffic flow
+        function animateTrafficFlow() {
+            let opacity = 0.3;
+            let increasing = true;
+            
+            flowAnimationInterval = setInterval(() => {
+                const arrows = document.querySelectorAll('.traffic-flow-arrow');
+                const heads = document.querySelectorAll('.flow-arrow-head');
+                
+                [...arrows, ...heads].forEach(element => {
+                    element.style.opacity = opacity;
+                });
+                
+                if (increasing) {
+                    opacity += 0.1;
+                    if (opacity >= 1) increasing = false;
+                } else {
+                    opacity -= 0.1;
+                    if (opacity <= 0.3) increasing = true;
+                }
+            }, 200);
+        }
+
+        // Update flow visualization
+        function updateTrafficFlow() {
+            if (window.signalsData) {
+                createTrafficFlowArrows(window.signalsData.features);
+                
+                // Add flow layer to map if not already added
+                if (!map.hasLayer(flowArrows)) {
+                    map.addLayer(flowArrows);
+                    animateTrafficFlow();
+                }
+            }
+        }
+
+        // Auto-refresh every 30 seconds
+        setInterval(() => {
+            loadMapData();
+            updateTrafficFlow();
+        }, 30000);
+
+        // Initialize map when page loads
+        document.addEventListener('DOMContentLoaded', function() {
+            loadMapData();
+        });
+
+        // Console welcome message
+        console.log(`
+🗺️ Raipur Traffic Management Map
+================================
+Interactive Features:
+✅ Real-time traffic signal status
+✅ Congestion zone visualization  
+✅ Click signals/zones for details
+✅ Auto-refresh every 30 seconds
+
+Controls:
+• Toggle layers in sidebar
+• Click zones in sidebar to zoom
+• Use map controls (top-right)
+• View signal/zone details in popups
+
+Built with: Django + PostGIS + Leaflet.js
+        `);
+        
+        } catch (error) {
+            console.error('❌ Error initializing map:', error);
+            document.getElementById('map-loading').innerHTML = '<div style="padding: 20px; text-align: center; color: #ef4444;">❌ Error loading map. Please refresh the page.</div>';
+        }
+    </script>
+</body>
+</html>

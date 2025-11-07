@@ -1,15 +1,19 @@
 import os
 from pathlib import Path
+from dotenv import load_dotenv
 
 # Build paths inside the project
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Load environment variables from .env file
+load_dotenv(BASE_DIR / '.env')
+
 # Quick-start development settings - keep the secret key used in production secret!
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'dev-secret-key')
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'dev-secret-key-change-this-in-production')
 
 DEBUG = os.environ.get('DJANGO_DEBUG', '1') == '1'
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', '*').split(',')
 
 # Application definition
 INSTALLED_APPS = [
@@ -23,6 +27,13 @@ INSTALLED_APPS = [
     'channels',
     'processor',
 ]
+
+# Add GIS support only if enabled
+if os.environ.get('ENABLE_GIS', '0') == '1':
+    INSTALLED_APPS.extend([
+        'django.contrib.gis',  # Enable GeoDjango
+        'rest_framework_gis',  # GIS support for DRF
+    ])
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -68,13 +79,42 @@ CHANNEL_LAYERS = {
 
 WSGI_APPLICATION = 'tm_project.wsgi.application'
 
-# Database
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# Database Configuration
+if os.environ.get('USE_SUPABASE_DB', '0') == '1':
+    # Supabase PostgreSQL Database (recommended)
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ.get('SUPABASE_DB_NAME', 'postgres'),
+            'USER': os.environ.get('SUPABASE_DB_USER', 'postgres'),
+            'PASSWORD': os.environ.get('SUPABASE_DB_PASSWORD'),
+            'HOST': os.environ.get('SUPABASE_DB_HOST'),
+            'PORT': os.environ.get('SUPABASE_DB_PORT', '5432'),
+            'OPTIONS': {
+                'sslmode': 'require',
+            },
+        }
     }
-}
+elif os.environ.get('USE_POSTGIS', '0') == '1':
+    # PostgreSQL with PostGIS (full GIS setup)
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.contrib.gis.db.backends.postgis',
+            'NAME': os.environ.get('POSTGRES_DB', 'raipur_traffic'),
+            'USER': os.environ.get('POSTGRES_USER', 'postgres'),
+            'PASSWORD': os.environ.get('POSTGRES_PASSWORD', 'postgres'),
+            'HOST': os.environ.get('POSTGRES_HOST', 'localhost'),
+            'PORT': os.environ.get('POSTGRES_PORT', '5432'),
+        }
+    }
+else:
+    # SQLite fallback (development)
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
 
 # Password validation
 AUTH_PASSWORD_VALIDATORS = []
@@ -114,3 +154,28 @@ CELERY_TASK_ACKS_LATE = True  # Only acknowledge task after completion (safer)
 
 # File upload limits (in bytes)
 MAX_UPLOAD_SIZE = int(os.environ.get('MAX_UPLOAD_SIZE', 500 * 1024 * 1024))  # 500MB default
+
+# Traffic Management Settings
+RAIPUR_COORDINATES = {
+    'lat': float(os.environ.get('RAIPUR_DEFAULT_LAT', 21.2514)),
+    'lng': float(os.environ.get('RAIPUR_DEFAULT_LNG', 81.6091)),
+    'zoom': int(os.environ.get('RAIPUR_DEFAULT_ZOOM', 12))
+}
+
+TRAFFIC_SIGNAL_DEFAULTS = {
+    'green_time_ns': int(os.environ.get('DEFAULT_GREEN_TIME_NS', 35)),
+    'green_time_ew': int(os.environ.get('DEFAULT_GREEN_TIME_EW', 30)),
+    'yellow_time': int(os.environ.get('DEFAULT_YELLOW_TIME', 3)),
+    'all_red_time': int(os.environ.get('DEFAULT_ALL_RED_TIME', 2))
+}
+
+CONGESTION_THRESHOLDS = {
+    'low': int(os.environ.get('CONGESTION_LOW_THRESHOLD', 5)),
+    'medium': int(os.environ.get('CONGESTION_MEDIUM_THRESHOLD', 15)),
+    'high': int(os.environ.get('CONGESTION_HIGH_THRESHOLD', 25))
+}
+
+# Supabase Configuration (if using)
+SUPABASE_URL = os.environ.get('SUPABASE_URL', '')
+SUPABASE_KEY = os.environ.get('SUPABASE_KEY', '')
+SUPABASE_SERVICE_KEY = os.environ.get('SUPABASE_SERVICE_KEY', '')

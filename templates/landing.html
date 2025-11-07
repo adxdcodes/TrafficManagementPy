@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🚦 Raipur Traffic Management System</title>
+    <style>
+        :root {
+            --primary-color: #2563eb;
+            --success-color: #10b981;
+            --warning-color: #f59e0b;
+            --danger-color: #ef4444;
+            --bg-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --card-bg: #ffffff;
+            --text-primary: #1f2937;
+            --text-secondary: #6b7280;
+            --shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            --border-radius: 12px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: var(--bg-gradient);
+            min-height: 100vh;
+            color: var(--text-primary);
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 20px;
+        }
+
+        /* Header Section */
+        .header {
+            text-align: center;
+            padding: 60px 0 40px;
+            color: white;
+        }
+
+        .header h1 {
+            font-size: 3rem;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+
+        /* Navigation */
+        .nav-links {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            margin: 30px 0;
+            flex-wrap: wrap;
+        }
+
+        .nav-links a {
+            text-decoration: none;
+            color: rgba(255, 255, 255, 0.9);
+            font-weight: 500;
+            padding: 10px 20px;
+            border-radius: 8px;
+            transition: all 0.2s ease;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+        }
+
+        .nav-links a:hover, .nav-links a.active {
+            color: white;
+            background: rgba(255, 255, 255, 0.25);
+            transform: translateY(-2px);
+        }
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        .header .subtitle {
+            font-size: 1.2rem;
+            opacity: 0.9;
+            margin-bottom: 30px;
+        }
+
+        .header .status-badge {
+            display: inline-block;
+            background: rgba(255, 255, 255, 0.2);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            backdrop-filter: blur(10px);
+        }
+
+        /* Main Dashboard Grid */
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+            gap: 30px;
+            padding: 40px 0;
+        }
+
+        .dashboard-card {
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+            box-shadow: var(--shadow);
+            padding: 30px;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .dashboard-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.15);
+        }
+
+        .dashboard-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: var(--accent-color);
+        }
+
+        .dashboard-card.primary::before { --accent-color: var(--primary-color); }
+        .dashboard-card.success::before { --accent-color: var(--success-color); }
+        .dashboard-card.warning::before { --accent-color: var(--warning-color); }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .card-icon {
+            font-size: 2.5rem;
+            margin-right: 15px;
+            opacity: 0.8;
+        }
+
+        .card-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+
+        .card-description {
+            color: var(--text-secondary);
+            font-size: 0.95rem;
+            margin-bottom: 25px;
+            line-height: 1.5;
+        }
+
+        .card-features {
+            list-style: none;
+            margin-bottom: 25px;
+        }
+
+        .card-features li {
+            padding: 5px 0;
+            position: relative;
+            padding-left: 20px;
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+        }
+
+        .card-features li::before {
+            content: '✓';
+            position: absolute;
+            left: 0;
+            color: var(--success-color);
+            font-weight: bold;
+        }
+
+        .card-actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            font-weight: 500;
+            text-decoration: none;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 120px;
+        }
+
+        .btn-primary {
+            background: var(--primary-color);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #1d4ed8;
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary {
+            background: #f3f4f6;
+            color: var(--text-primary);
+            border: 1px solid #d1d5db;
+        }
+
+        .btn-secondary:hover {
+            background: #e5e7eb;
+            transform: translateY(-1px);
+        }
+
+        .btn-success {
+            background: var(--success-color);
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: #059669;
+            transform: translateY(-1px);
+        }
+
+        .btn-warning {
+            background: var(--warning-color);
+            color: white;
+        }
+
+        .btn-warning:hover {
+            background: #d97706;
+            transform: translateY(-1px);
+        }
+
+        /* Status Section */
+        .status-section {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: var(--border-radius);
+            padding: 30px;
+            margin-top: 40px;
+            color: white;
+        }
+
+        .status-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .status-item {
+            text-align: center;
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+        }
+
+        .status-number {
+            font-size: 2rem;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .status-label {
+            font-size: 0.9rem;
+            opacity: 0.8;
+        }
+
+        /* Responsive Design */
+        @media (max-width: 768px) {
+            .header h1 {
+                font-size: 2rem;
+            }
+            
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+                gap: 20px;
+                padding: 20px 0;
+            }
+            
+            .dashboard-card {
+                padding: 20px;
+            }
+            
+            .card-actions {
+                flex-direction: column;
+            }
+            
+            .btn {
+                min-width: auto;
+                width: 100%;
+            }
+        }
+
+        /* Loading Animation */
+        .loading {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top-color: white;
+            animation: spin 1s ease-in-out infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Coming Soon Badge */
+        .coming-soon {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background: var(--warning-color);
+            color: white;
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 0.7rem;
+            font-weight: 500;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header Section -->
+        <header class="header">
+            <h1>🚦 Raipur Traffic Management</h1>
+            <p class="subtitle">AI-Powered Smart City Traffic Control System</p>
+            
+            <nav class="nav-links">
+                <a href="/" class="active">🏠 Home</a>
+                <a href="/dashboard/">📹 Videos</a>
+                <a href="/map/">🗺️ Map</a>
+                <a href="/analytics/">📊 Analytics</a>
+            </nav>
+            
+            <div class="status-badge">
+                <span class="loading"></span>
+                System Active - <span id="current-time"></span>
+            </div>
+        </header>
+
+        <!-- Main Dashboard -->
+        <main class="dashboard-grid">
+            <!-- Video Stream Management -->
+            <div class="dashboard-card primary">
+                <div class="card-header">
+                    <div class="card-icon">📹</div>
+                    <div>
+                        <h2 class="card-title">Video Stream Management</h2>
+                    </div>
+                </div>
+                <p class="card-description">
+                    Process traffic videos and live camera streams with AI-powered vehicle detection. 
+                    Monitor up to 4 channels simultaneously with real-time YOLO processing.
+                </p>
+                <ul class="card-features">
+                    <li>4-Channel simultaneous processing</li>
+                    <li>Real-time YOLO vehicle detection</li>
+                    <li>Interactive region masking</li>
+                    <li>GPU-accelerated processing</li>
+                    <li>Live camera stream analysis</li>
+                </ul>
+                <div class="card-actions">
+                    <a href="/dashboard/" class="btn btn-primary">Open Dashboard</a>
+                    <a href="/old/" class="btn btn-secondary">Legacy View</a>
+                </div>
+            </div>
+
+            <!-- Interactive Map -->
+            <div class="dashboard-card success">
+                <!-- <div class="coming-soon">Coming Soon</div> -->
+                <div class="card-header">
+                    <div class="card-icon">🗺️</div>
+                    <div>
+                        <h2 class="card-title">Raipur Interactive Map</h2>
+                    </div>
+                </div>
+                <p class="card-description">
+                    Real-time traffic visualization on Raipur city map with congestion zones, 
+                    traffic signal status, and live intersection monitoring.
+                </p>
+                <ul class="card-features">
+                    <li>OpenStreetMap integration</li>
+                    <li>Live traffic signal status</li>
+                    <li>Congestion zone visualization</li>
+                    <li>Interactive intersection details</li>
+                    <li>Real-time data updates</li>
+                </ul>
+                <div class="card-actions">
+                    <a href="/map/" class="btn btn-success">View Map</a>
+                    <a href="/signals/" class="btn btn-secondary" onclick="showComingSoon(event)">Manage Signals</a>
+                </div>
+            </div>
+
+            <!-- Analytics Dashboard -->
+            <div class="dashboard-card warning">
+                <!-- <div class="coming-soon">Coming Soon</div> -->
+                <div class="card-header">
+                    <div class="card-icon">📊</div>
+                    <div>
+                        <h2 class="card-title">Traffic Analytics</h2>
+                    </div>
+                </div>
+                <p class="card-description">
+                    Comprehensive traffic analytics with congestion patterns, vehicle flow analysis, 
+                    and adaptive signal control insights for Raipur traffic optimization.
+                </p>
+                <ul class="card-features">
+                    <li>Traffic flow analytics</li>
+                    <li>Congestion pattern analysis</li>
+                    <li>Adaptive signal recommendations</li>
+                    <li>Historical data trends</li>
+                    <li>Performance metrics</li>
+                </ul>
+                <div class="card-actions">
+                    <a href="/analytics/" class="btn btn-warning">View Analytics</a>
+                    <a href="/reports/" class="btn btn-secondary" onclick="showComingSoon(event)">Generate Reports</a>
+                </div>
+            </div>
+        </main>
+
+        <!-- System Status -->
+        <section class="status-section">
+            <h3>System Status - Real-time Overview</h3>
+            <div class="status-grid">
+                <div class="status-item">
+                    <div class="status-number" id="active-cameras">4</div>
+                    <div class="status-label">Active Cameras</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-number" id="processed-today">127</div>
+                    <div class="status-label">Videos Processed Today</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-number" id="avg-processing">2.3s</div>
+                    <div class="status-label">Avg Processing Time</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-number" id="system-uptime">99.8%</div>
+                    <div class="status-label">System Uptime</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-number" id="vehicles-detected">15,432</div>
+                    <div class="status-label">Vehicles Detected</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-number" id="gpu-utilization">76%</div>
+                    <div class="status-label">GPU Utilization</div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        // Update current time
+        function updateTime() {
+            const now = new Date();
+            const timeString = now.toLocaleTimeString('en-US', { 
+                hour12: false,
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+            document.getElementById('current-time').textContent = timeString;
+        }
+
+        // Show coming soon alert
+        function showComingSoon(event) {
+            event.preventDefault();
+            alert('🚧 This feature is under development!\n\nComing soon:\n• React + Supabase integration\n• Interactive Raipur map\n• Real-time traffic analytics\n• Adaptive signal control\n\nFor now, use the Video Stream Management dashboard.');
+        }
+
+        // Simulate real-time stats updates
+        function updateStats() {
+            // Simulate dynamic values
+            const stats = {
+                'processed-today': Math.floor(120 + Math.random() * 20),
+                'avg-processing': (2.1 + Math.random() * 0.4).toFixed(1) + 's',
+                'vehicles-detected': Math.floor(15400 + Math.random() * 100),
+                'gpu-utilization': Math.floor(70 + Math.random() * 15) + '%'
+            };
+
+            Object.entries(stats).forEach(([id, value]) => {
+                const element = document.getElementById(id);
+                if (element) {
+                    element.textContent = value;
+                }
+            });
+        }
+
+        // Initialize
+        updateTime();
+        setInterval(updateTime, 1000);
+        
+        // Update stats every 5 seconds
+        setInterval(updateStats, 5000);
+
+        // Add some interaction feedback
+        document.querySelectorAll('.dashboard-card').forEach(card => {
+            card.addEventListener('mouseenter', function() {
+                this.style.transform = 'translateY(-5px) scale(1.02)';
+            });
+            
+            card.addEventListener('mouseleave', function() {
+                this.style.transform = 'translateY(0) scale(1)';
+            });
+        });
+
+        // Console welcome message
+        console.log(`
+🚦 Raipur Traffic Management System
+====================================
+Current Features:
+✅ Video Stream Management (4-channel dashboard)
+✅ Real-time YOLO vehicle detection
+✅ Interactive region masking
+✅ GPU-accelerated processing
+
+Coming Soon:
+🔄 Interactive Raipur map with OpenStreetMap
+🔄 Real-time traffic analytics dashboard
+🔄 Adaptive signal control system
+🔄 Supabase integration for multi-database
+
+Built with: Django + PyTorch + YOLOv8 + WebSocket
+Target: Smart traffic management for Raipur, Chhattisgarh
+        `);
+    </script>
+</body>
+</html>

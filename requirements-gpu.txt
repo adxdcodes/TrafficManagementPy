@@ -17,4 +17,11 @@ onnxruntime-gpu
 ultralytics
 psutil
 pynvml
+# GeoDjango and PostGIS support
+psycopg2-binary
+djangorestframework-gis
+# Environment variables support
+python-dotenv
+# Supabase client (if using)
+supabase
 # torch should be installed with the right CUDA variant as per your GPU and drivers

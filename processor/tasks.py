@@ -259,6 +259,12 @@ def process_video_task(self, job_id):
         'result': result_payload,
     })
 
+    # Sync results to traffic management system
+    try:
+        sync_video_results_to_traffic_system.delay(job.id)
+    except Exception as e:
+        print(f"Error syncing to traffic system: {e}")
+
     return {'status': 'ok', 'job': job.id}
 
 
@@ -335,3 +341,113 @@ def camera_stream_task(self, job_id, camera_url):
     async_to_sync(channel_layer.group_send)(group_name, {'type': 'job.message', 'event': 'finished', 'job_id': job.id, 'result': {'metadata': job.result_json, 'logs': job.logs, 'result_file_url': job.result_file.url if job.result_file else None}})
 
     return {'status': 'ok', 'job': job.id, 'camera': camera_url}
+
+
+@shared_task
+def sync_video_results_to_traffic_system(job_id):
+    """Sync completed VideoJob results to traffic management system"""
+    try:
+        from .traffic_models import TrafficSignal, TrafficLog, VehicleDetection
+        from django.utils import timezone
+        
+        job = VideoJob.objects.get(pk=job_id)
+        
+        if job.status != 'success' or not job.result_json:
+            return {'status': 'skipped', 'reason': 'job not successful or no results'}
+        
+        # Try to find associated signal by camera URL or create a mapping
+        signal = None
+        if hasattr(job, 'camera_url') and job.camera_url:
+            try:
+                signal = TrafficSignal.objects.filter(camera_url__contains=job.camera_url).first()
+            except:
+                pass
+        
+        # If no specific signal mapping, use a default signal for demo
+        if not signal:
+            signal = TrafficSignal.objects.first()
+        
+        if not signal:
+            return {'status': 'error', 'reason': 'no traffic signals configured'}
+        
+        # Extract detection data
+        detections = job.result_json.get('detections', [])
+        vehicle_count = len(detections)
+        
+        # Calculate congestion metrics
+        congestion_level = 'high' if vehicle_count > 25 else 'medium' if vehicle_count > 10 else 'low'
+        congestion_index = min(1.0, vehicle_count / 30.0)  # Normalize to 0-1
+        
+        # Update signal data
+        signal.vehicle_count = vehicle_count
+        signal.congestion_level = congestion_level
+        signal.last_updated = timezone.now()
+        signal.associated_video_job = job
+        signal.save()
+        
+        # Create traffic log entry
+        traffic_log = TrafficLog.objects.create(
+            signal=signal,
+            vehicle_count=vehicle_count,
+            congestion_index=congestion_index,
+            avg_speed=0.0,  # Would need speed calculation from video analysis
+            signal_state=signal.current_state,
+            metadata={
+                'video_job_id': job.id,
+                'detections_count': len(detections),
+                'processing_duration': str(job.finished_at - job.started_at) if job.finished_at and job.started_at else None,
+                'mask_applied': bool(job.mask_json),
+                'target_fps': job.target_fps,
+            }
+        )
+        
+        # Sync to Supabase if configured
+        try:
+            from .supabase_service import sync_django_model_to_supabase
+            sync_django_model_to_supabase(signal, 'signal')
+            sync_django_model_to_supabase(traffic_log, 'traffic_log')
+        except Exception as e:
+            print(f"Supabase sync warning: {e}")
+        
+        # Create individual detection records (limit to avoid too much data)
+        for detection in detections[:20]:  # Limit to 20 detections
+            VehicleDetection.objects.create(
+                signal=signal,
+                vehicle_type=detection.get('class_name', 'vehicle'),
+                confidence=detection.get('confidence', 0.0),
+                bbox_json=detection.get('bbox', {}),
+                direction='unknown',  # Would need direction analysis
+                processed_by=f'video_job_{job.id}',
+                detection_time=timezone.now()
+            )
+        
+        # Update zone statistics if signal belongs to a zone
+        if signal.zone:
+            zone = signal.zone
+            # Calculate zone-wide statistics
+            zone_signals = zone.signals.all()
+            total_vehicles = sum(s.vehicle_count for s in zone_signals)
+            avg_vehicles = total_vehicles / len(zone_signals) if zone_signals else 0
+            
+            # Update zone congestion level based on average
+            if avg_vehicles > 20:
+                zone.congestion_level = 'high'
+            elif avg_vehicles > 8:
+                zone.congestion_level = 'medium'
+            else:
+                zone.congestion_level = 'low'
+            
+            zone.vehicle_density = total_vehicles
+            zone.last_updated = timezone.now()
+            zone.save()
+        
+        return {
+            'status': 'success',
+            'signal_id': signal.id,
+            'vehicle_count': vehicle_count,
+            'congestion_level': congestion_level,
+            'zone_updated': signal.zone.name if signal.zone else None
+        }
+        
+    except Exception as e:
+        return {'status': 'error', 'message': str(e)}

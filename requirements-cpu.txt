@@ -12,6 +12,7 @@ opencv-python-headless
 onnxruntime
 ultralytics
 psutil
+psycopg2-binary
 # Optional: pynvml (not required for CPU)
 # pynvml
 # Note: install CPU build of torch separately (see commands in README or below).

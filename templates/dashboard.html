@@ -57,6 +57,27 @@
         .subtitle {
             color: var(--text-secondary);
             font-size: 14px;
+            margin-bottom: 20px;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 20px;
+            margin-top: 16px;
+        }
+
+        .nav-links a {
+            text-decoration: none;
+            color: var(--text-secondary);
+            font-weight: 500;
+            padding: 8px 16px;
+            border-radius: 6px;
+            transition: all 0.2s ease;
+        }
+
+        .nav-links a:hover, .nav-links a.active {
+            color: var(--primary-color);
+            background: rgba(37, 99, 235, 0.1);
         }
 
         .grid {
@@ -493,6 +514,12 @@
         <header>
             <h1>🚦 Traffic Management System</h1>
             <p class="subtitle">GPU-Accelerated 4-Channel Video Processing with YOLOv8</p>
+            <nav class="nav-links">
+                <a href="/">🏠 Home</a>
+                <a href="/dashboard/" class="active">📹 Videos</a>
+                <a href="/map/">🗺️ Map</a>
+                <a href="/analytics/">📊 Analytics</a>
+            </nav>
         </header>
 
         <div class="grid" id="channelsGrid">
@@ -1186,11 +1213,18 @@
                 };
                 
                 this.cameraWs.onmessage = (event) => {
+                    const receiveTime = Date.now();
+                    
                     const data = JSON.parse(event.data);
                     
-                    console.log('Received:', data);
-                    
                     if (data.event === 'processed_frame') {
+                        // CRITICAL: Reset processing flag IMMEDIATELY
+                        processingFrame = false;
+                        
+                        // Calculate round-trip latency
+                        const latency = data.timestamp ? (receiveTime - data.timestamp) : 0;
+                        lastProcessTime = latency;
+                        
                         // Display processed frame with detections
                         if (data.frame) {
                             const img = new Image();
@@ -1198,7 +1232,6 @@
                                 // Clear canvas and draw processed frame
                                 displayCtx.clearRect(0, 0, displayCanvas.width, displayCanvas.height);
                                 displayCtx.drawImage(img, 0, 0, displayCanvas.width, displayCanvas.height);
-                                console.log('✓ Frame displayed');
                             };
                             img.onerror = () => {
                                 console.error('❌ Failed to load processed frame');
@@ -1211,16 +1244,26 @@
                         // Update vehicle counts
                         if (data.counts) {
                             this.updateVehicleCounts(data.counts);
-                            console.log('🚗 Vehicle count:', data.counts.vehicles_in_mask);
+                            
+                            // Log performance every 10 frames
+                            if (data.sequence && data.sequence % 10 === 0) {
+                                const backendTime = data.processing_time_ms || 0;
+                                console.log(`✅ Frame ${data.sequence} | Vehicles: ${data.counts.vehicles_in_mask} | Latency: ${latency}ms | Backend: ${backendTime.toFixed(0)}ms`);
+                            }
                         }
                     } else if (data.error) {
                         console.error('❌ Processing error:', data.error);
+                        processingFrame = false; // Reset on error
                         if (data.traceback) {
                             console.error('Traceback:', data.traceback);
                         }
                         this.showStatus('Error: ' + data.error, 'error');
                     } else if (data.message) {
                         console.log('📩 Message:', data.message);
+                        // Reset processing flag for messages too
+                        if (processingFrame) {
+                            processingFrame = false;
+                        }
                     }
                 };
                 
@@ -1258,8 +1301,27 @@
                 
                 console.log(`🎬 Camera: ${cameraFps} FPS, Processing: ${targetFps} FPS, Frame skip: ${frameSkip} (every ${frameSkip}th frame)`);
                 
-                // Use requestAnimationFrame for smooth frame capture at camera's native FPS
-                const captureFrame = () => {
+                // REAL-TIME PROCESSING: Use setInterval instead of requestAnimationFrame
+                // This ensures we only capture/send frames at exact target FPS rate
+                let processingFrame = false;
+                let droppedFrames = 0;
+                let lastProcessTime = 0;
+                
+                // Adaptive resolution: scale down for better performance
+                const maxWidth = 640;
+                const maxHeight = 480;
+                if (captureCanvas.width > maxWidth) {
+                    const aspectRatio = this.previewVideo.videoHeight / this.previewVideo.videoWidth;
+                    captureCanvas.width = maxWidth;
+                    captureCanvas.height = Math.floor(maxWidth * aspectRatio);
+                }
+                
+                console.log(`📐 Processing resolution: ${captureCanvas.width}x${captureCanvas.height}`);
+                console.log(`⏱️ Frame interval: ${1000/targetFps}ms (${targetFps} FPS)`);
+                
+                // Use setInterval for EXACT timing - only capture at target FPS
+                // This prevents frame backlog by never sending faster than backend can process
+                const processAtTargetFPS = () => {
                     if (!this.previewVideo || !this.previewVideo.srcObject) {
                         console.log('⚠️ Video stopped');
                         return;
@@ -1267,47 +1329,69 @@
                     
                     if (this.cameraWs.readyState !== WebSocket.OPEN) {
                         console.log('⚠️ WebSocket not open, state:', this.cameraWs.readyState);
-                        this.captureInterval = requestAnimationFrame(captureFrame);
                         return;
                     }
                     
-                    totalFrameCount++;
-                    
-                    // Process every Nth frame (deterministic skipping)
-                    if (totalFrameCount % frameSkip === 0) {
-                        processedFrameCount++;
-                        
-                        // Capture current video frame
-                        captureCtx.drawImage(this.previewVideo, 0, 0, captureCanvas.width, captureCanvas.height);
-                        
-                        // Convert to base64 JPEG
-                        const frameData = captureCanvas.toDataURL('image/jpeg', 0.8);
-                        const base64 = frameData.split(',')[1];
-                        
-                        // Send frame with mask data to backend
-                        try {
-                            this.cameraWs.send(JSON.stringify({
-                                event: 'frame',
-                                frame: base64,
-                                mask: this.maskPoints.length > 0 ? this.maskPoints : null
-                            }));
-                        } catch (err) {
-                            console.error('❌ Error sending frame:', err);
+                    // CRITICAL: Drop frame if backend still processing
+                    // This ensures we NEVER send frames faster than backend can handle
+                    if (processingFrame) {
+                        droppedFrames++;
+                        if (droppedFrames % 5 === 0) {
+                            console.log(`⏭️ Dropped ${droppedFrames} frames (backend busy - ${lastProcessTime}ms)`);
                         }
-                        
-                        // Log every 30 processed frames
-                        if (processedFrameCount % 30 === 0) {
-                            const actualFps = (processedFrameCount / totalFrameCount * cameraFps).toFixed(1);
-                            console.log(`📤 Processed ${processedFrameCount} frames (skipped ${totalFrameCount - processedFrameCount}), Actual FPS: ${actualFps}`);
-                        }
+                        return; // Skip this frame entirely
                     }
                     
-                    // Continue capturing at camera's native frame rate
-                    this.captureInterval = requestAnimationFrame(captureFrame);
+                    totalFrameCount++;
+                    processedFrameCount++;
+                    processingFrame = true;
+                    
+                    const captureStartTime = performance.now();
+                    
+                    // Capture current video frame at reduced resolution
+                    try {
+                        captureCtx.drawImage(this.previewVideo, 0, 0, captureCanvas.width, captureCanvas.height);
+                    } catch (e) {
+                        console.error('Error capturing frame:', e);
+                        processingFrame = false;
+                        return;
+                    }
+                    
+                    // Convert to base64 JPEG with optimized quality for speed
+                    const frameData = captureCanvas.toDataURL('image/jpeg', 0.6);
+                    const base64 = frameData.split(',')[1];
+                    
+                    const captureTime = performance.now() - captureStartTime;
+                    
+                    // Send frame with mask data to backend
+                    const frameSentTime = Date.now();
+                    try {
+                        this.cameraWs.send(JSON.stringify({
+                            event: 'frame',
+                            frame: base64,
+                            mask: this.maskPoints.length > 0 ? this.maskPoints : null,
+                            timestamp: frameSentTime,
+                            sequence: processedFrameCount
+                        }));
+                        
+                        // Log every 10 processed frames
+                        if (processedFrameCount % 10 === 0) {
+                            const actualFps = (processedFrameCount / (Date.now() - sessionStartTime) * 1000).toFixed(1);
+                            const dropRate = totalFrameCount > 0 ? (droppedFrames / totalFrameCount * 100).toFixed(1) : 0;
+                            console.log(`📤 Sent ${processedFrameCount} frames | Actual: ${actualFps} FPS | Drop: ${dropRate}% | Capture: ${captureTime.toFixed(0)}ms`);
+                        }
+                    } catch (err) {
+                        console.error('❌ Error sending frame:', err);
+                        processingFrame = false;
+                    }
                 };
                 
-                // Start frame capture loop
-                this.captureInterval = requestAnimationFrame(captureFrame);
+                // Start interval at EXACT target FPS
+                // This is the KEY to real-time processing - we control frame rate at source
+                const sessionStartTime = Date.now();
+                this.captureInterval = setInterval(processAtTargetFPS, 1000 / targetFps);
+                
+                console.log(`✅ Started real-time capture at ${targetFps} FPS (${(1000/targetFps).toFixed(0)}ms interval)`);
                 this.currentSessionId = sessionId;
             }
 
@@ -1606,7 +1690,8 @@
                     this.localWs = null;
                 }
                 if (this.captureInterval) {
-                    cancelAnimationFrame(this.captureInterval);
+                    // Clear interval (now using setInterval instead of requestAnimationFrame)
+                    clearInterval(this.captureInterval);
                     this.captureInterval = null;
                 }
                 

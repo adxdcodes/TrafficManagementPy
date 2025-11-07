@@ -101,6 +101,12 @@ class StreamConsumer(AsyncJsonWebsocketConsumer):
 class CameraStreamConsumer(AsyncJsonWebsocketConsumer):
     """Real-time camera stream processing with YOLO detection"""
     
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.processing = False  # Track if currently processing a frame
+        self.dropped_frames = 0
+        self.processed_frames = 0
+    
     async def connect(self):
         self.stream_id = self.scope['url_route']['kwargs']['stream_id']
         await self.accept()
@@ -111,13 +117,24 @@ class CameraStreamConsumer(AsyncJsonWebsocketConsumer):
         event_type = content.get('event')
         
         if event_type == 'frame':
+            # Frame dropping: skip if still processing previous frame
+            if self.processing:
+                self.dropped_frames += 1
+                if self.dropped_frames % 10 == 0:
+                    print(f"⏭️ Stream {self.stream_id}: Dropped {self.dropped_frames} frames (backend busy)")
+                return
+            
             # Get frame data
             frame_b64 = content.get('frame')
             mask = content.get('mask')  # Optional polygon mask
+            timestamp = content.get('timestamp')  # Frontend timestamp for latency tracking
+            sequence = content.get('sequence')  # Frame sequence number
             
             if not frame_b64:
                 await self.send_json({'error': 'No frame data'})
                 return
+            
+            self.processing = True  # Mark as processing
             
             try:
                 # Process frame in thread pool to avoid blocking event loop
@@ -126,11 +143,22 @@ class CameraStreamConsumer(AsyncJsonWebsocketConsumer):
                 if result.get('error'):
                     await self.send_json(result)
                 else:
+                    self.processed_frames += 1
                     await self.send_json({
                         'event': 'processed_frame',
                         'frame': result['frame'],
-                        'counts': result['counts']
+                        'counts': result['counts'],
+                        'timestamp': timestamp,  # Return timestamp for latency calculation
+                        'sequence': sequence,  # Return sequence for tracking
+                        'processing_time_ms': result.get('processing_time_ms', 0)
                     })
+                    
+                    # Log performance every 20 frames
+                    if self.processed_frames % 20 == 0:
+                        drop_rate = (self.dropped_frames / (self.processed_frames + self.dropped_frames) * 100) if self.processed_frames > 0 else 0
+                        avg_time = result.get('processing_time_ms', 0)
+                        theoretical_fps = 1000 / avg_time if avg_time > 0 else 0
+                        print(f"📊 Stream {self.stream_id}: {self.processed_frames} frames | Drop: {drop_rate:.1f}% | Avg: {avg_time:.0f}ms ({theoretical_fps:.1f} FPS max)")
                 
             except Exception as e:
                 import traceback
@@ -138,6 +166,8 @@ class CameraStreamConsumer(AsyncJsonWebsocketConsumer):
                     'error': f'Processing error: {str(e)}',
                     'traceback': traceback.format_exc()
                 })
+            finally:
+                self.processing = False  # Always reset processing flag
         
         elif event_type == 'stop':
             await self.send_json({'message': 'Stream stopped'})
@@ -146,7 +176,10 @@ class CameraStreamConsumer(AsyncJsonWebsocketConsumer):
     def _process_frame(self, frame_b64, mask):
         """Synchronous frame processing with YOLO (runs in thread pool)"""
         import base64
+        import time
         from ml_model.yolov8_model import YOLOV8Model
+        
+        start_time = time.time()
         
         try:
             # Decode base64 frame
@@ -179,16 +212,19 @@ class CameraStreamConsumer(AsyncJsonWebsocketConsumer):
             # Draw detections on ORIGINAL frame (not masked) for better visibility
             annotated_frame = self._draw_detections(frame, detections, mask)
             
-            # Encode processed frame back to base64
-            _, buffer = cv2.imencode('.jpg', annotated_frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            # Encode processed frame back to base64 with optimized quality for performance
+            _, buffer = cv2.imencode('.jpg', annotated_frame, [cv2.IMWRITE_JPEG_QUALITY, 70])  # Reduced from 85
             processed_b64 = base64.b64encode(buffer).decode('utf-8')
+            
+            processing_time_ms = (time.time() - start_time) * 1000
             
             return {
                 'frame': processed_b64,
                 'counts': {
                     'vehicles_in_mask': vehicles_in_mask,
                     'total_detections': len(detections)
-                }
+                },
+                'processing_time_ms': processing_time_ms
             }
             
         except Exception as e:
