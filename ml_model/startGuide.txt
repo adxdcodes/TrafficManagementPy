@@ -1,4 +1,14 @@
+///////////////// for cpu //////////////////
+python -m venv .venv
 
+.\.venv\Scripts\Activate.ps1
+
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+.\.venv\Scripts\Activate.ps1
+
+python -m pip install --upgrade pip setuptools wheel
+
+pip install -r requirements-cpu.txt
 
 to start the container
 docker run --name traffic-redis -p 6379:6379 -d redis:7
@@ -9,6 +19,10 @@ after container is running container id "6de6d51c79afb049ce68ec246c44ba4f6577801
 $env:CELERY_BROKER_URL='redis://127.0.0.1:6379/0'
 $env:CELERY_RESULT_BACKEND='redis://127.0.0.1:6379/0'
 .\.venv\Scripts\python.exe -m celery -A tm_project worker -l info -P solo
+
+for the daphne
+.\venv-gpu\Scripts\Activate.ps1
+daphne -b 127.0.0.1 -p 8000 tm_project.asgi:application
 
 then frontend could be started 
 py manage.py runserver
